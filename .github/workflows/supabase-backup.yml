@@ -1,33 +1,62 @@
 name: Supabase backup (chiffré)
 
 # Sauvegarde hebdomadaire de la base Supabase (schéma public : structure + données + policies RLS + droits),
-# CHIFFRÉE avant d'être stockée comme artifact GitHub.
+# CHIFFRÉE PAR CLÉ PUBLIQUE (OpenPGP) avant d'être stockée comme artifact GitHub.
 #
 # !!! Dépôt PUBLIC : les artifacts sont téléchargeables par n'importe quel compte GitHub connecté.
-# !!! Le dump n'est donc JAMAIS écrit en clair : pg_dump est envoyé directement dans gpg (AES-256),
-# !!! la sécurité de la sauvegarde repose entièrement sur la phrase de passe BACKUP_PASSPHRASE.
+# !!! Le dump n'est JAMAIS écrit en clair : pg_dump -> tee -> gpg --encrypt (clé PUBLIQUE uniquement).
+# !!! La clé PRIVÉE ne va JAMAIS sur GitHub : ni le CI ni un attaquant ayant accès au dépôt ne peut déchiffrer.
+# !!! Le contrôle d'intégrité (pg_restore --list) se fait donc sur le flux AVANT chiffrement (FIFO, en mémoire),
+# !!! puis gpg --list-packets vérifie que le fichier est bien chiffré pour la bonne clé.
 #
 # ---------------------------------------------------------------------------------------------------
-# Secrets à créer : Settings > Secrets and variables > Actions > Repository secrets
+# 1. Générer la paire de clés SUR TON PC (une seule fois ; gpg : Linux / macOS « brew install gnupg » /
+#    Windows « Gpg4win »). Une phrase de passe est demandée : elle protège la clé privée.
 #
-#   SUPABASE_DB_URL     Chaîne de connexion Postgres du « Session pooler » (port 5432) :
-#                       Supabase > Project Settings > Database > Connection string > Session pooler
-#                       Forme : postgresql://postgres.<ref-projet>:<mot-de-passe-db>@aws-0-<region>.pooler.supabase.com:5432/postgres
-#                       - PAS la « Direct connection » (db.<ref>.supabase.co : IPv6 uniquement, injoignable
-#                         depuis les runners GitHub) ;
-#                       - PAS le « Transaction pooler » (port 6543 : incompatible avec pg_dump).
-#                       Mot de passe avec caractères spéciaux (@ : / ? # %) : l'encoder en URL (%40, %3A…).
+#      gpg --quick-gen-key "Sauvegarde Supabase CA missions" default default never
 #
-#   BACKUP_PASSPHRASE   Phrase de passe de chiffrement, longue et aléatoire (32 caractères ou plus),
-#                       ex. générée par : openssl rand -base64 32
-#                       À CONSERVER AILLEURS (gestionnaire de mots de passe) : sans elle, les sauvegardes
-#                       sont irrécupérables ; GitHub ne permet pas de relire un secret.
+#    (ou, en mode guidé : gpg --full-gen-key -> « ECC (sign and encrypt) » -> Curve 25519 -> pas d'expiration)
+#    Noter l'empreinte (40 caractères hexadécimaux) affichée par :
+#      gpg --list-keys --fingerprint "Sauvegarde Supabase CA missions"
+#
+# 2. Exporter la clé PUBLIQUE (armored) et la coller dans GitHub :
+#      gpg --armor --export <EMPREINTE> > sauvegarde-supabase-publique.asc
+#    Settings > Secrets and variables > Actions > (Secrets OU Variables) > New : nom BACKUP_GPG_PUBLIC_KEY,
+#    valeur = tout le contenu du fichier, de « -----BEGIN PGP PUBLIC KEY BLOCK----- » à « -----END… ».
+#    (Une clé publique n'est pas secrète : une Variable suffit ; un Secret marche aussi.)
+#
+# 3. Mettre la clé PRIVÉE en lieu sûr, HORS de GitHub (sans elle, les sauvegardes sont irrécupérables) :
+#      gpg --armor --export-secret-keys <EMPREINTE> > sauvegarde-supabase-PRIVEE.asc
+#    -> la ranger dans un gestionnaire de mots de passe (pièce jointe) ET/OU sur une clé USB gardée à part,
+#       avec sa phrase de passe (dans le gestionnaire). Garder aussi le certificat de révocation créé par gpg
+#       (~/.gnupg/openpgp-revocs.d/<EMPREINTE>.rev). Puis effacer le fichier exporté du disque :
+#         shred -u sauvegarde-supabase-PRIVEE.asc   (rm sur macOS)
+#
+# 4. Supprimer l'ancien secret BACKUP_PASSPHRASE (n'est plus utilisé) — en garder une copie dans le
+#    gestionnaire de mots de passe tant que les anciens artifacts (chiffrés par phrase de passe) existent
+#    (90 jours au plus) : ils se déchiffrent avec « gpg --decrypt » et cette phrase.
 #
 # ---------------------------------------------------------------------------------------------------
-# Déchiffrement / restauration (sur ton poste, avec gpg et le client PostgreSQL de même version majeure) :
+# Secrets / variables : Settings > Secrets and variables > Actions
 #
+#   SUPABASE_DB_URL         (Secret) Chaîne de connexion Postgres du « Session pooler » (port 5432) :
+#                           Supabase > Project Settings > Database > Connection string > Session pooler
+#                           Forme : postgresql://postgres.<ref-projet>:<mot-de-passe-db>@aws-0-<region>.pooler.supabase.com:5432/postgres
+#                           - PAS la « Direct connection » (db.<ref>.supabase.co : IPv6 uniquement, injoignable
+#                             depuis les runners GitHub) ;
+#                           - PAS le « Transaction pooler » (port 6543 : incompatible avec pg_dump).
+#                           Mot de passe avec caractères spéciaux (@ : / ? # %) : l'encoder en URL (%40, %3A…).
+#
+#   BACKUP_GPG_PUBLIC_KEY   (Secret ou Variable) Clé PUBLIQUE OpenPGP armored (étape 2). Jamais la clé privée :
+#                           le workflow refuse une clé privée.
+#
+# ---------------------------------------------------------------------------------------------------
+# Déchiffrement / restauration (sur le PC qui détient la clé privée, avec gpg et le client PostgreSQL de
+# même version majeure que PG_MAJOR) :
+#
+#   0. Sur un autre PC : importer d'abord la clé privée sauvegardée :  gpg --import sauvegarde-supabase-PRIVEE.asc
 #   1. Actions > « Supabase backup (chiffré) » > run voulu > Artifacts > télécharger puis dézipper.
-#   2. Déchiffrer (la phrase de passe est demandée) :
+#   2. Déchiffrer (la phrase de passe de la clé privée est demandée) :
 #        gpg --output supabase-public.dump --decrypt supabase-public-AAAAMMJJTHHMMSSZ.dump.gpg
 #   3. Vérifier le contenu :
 #        pg_restore --list supabase-public.dump | less
@@ -62,17 +91,18 @@ env:
   # (pg_dump sait lire les serveurs plus anciens, pas les plus récents). Vérifiée à l'étape « Version serveur ».
   # Version du serveur : Supabase > Project Settings > Infrastructure, ou « select version(); » dans le SQL Editor.
   PG_MAJOR: "17"
-  RETENTION_DAYS: "90"
+  RETENTION_DAYS: "30"
 
 jobs:
   backup:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Vérifier les secrets
+      - name: Vérifier les secrets et la clé publique
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          # Secret prioritaire, sinon Variable du même nom
+          BACKUP_GPG_PUBLIC_KEY: ${{ secrets.BACKUP_GPG_PUBLIC_KEY || vars.BACKUP_GPG_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           url="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '[:space:]"'"'")"
@@ -87,15 +117,49 @@ jobs:
           case "$url" in
             *:6543/*) echo "::error::SUPABASE_DB_URL pointe sur le Transaction pooler (port 6543), incompatible avec pg_dump : utiliser le Session pooler (port 5432)."; exit 1 ;;
           esac
-          if [ -z "$BACKUP_PASSPHRASE" ]; then
-            echo "::error::Secret BACKUP_PASSPHRASE absent ou vide : la sauvegarde ne peut pas être chiffrée, elle n'est donc pas réalisée."
+
+          if [ -z "$BACKUP_GPG_PUBLIC_KEY" ]; then
+            echo "::error::BACKUP_GPG_PUBLIC_KEY absente (Secret ou Variable) : la sauvegarde ne peut pas être chiffrée, elle n'est donc pas réalisée. Voir l'en-tête de .github/workflows/supabase-backup.yml (génération de la paire de clés)."
             exit 1
           fi
-          if [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
-            echo "::error::BACKUP_PASSPHRASE trop courte (20 caractères minimum, 32+ conseillé) : les artifacts d'un dépôt public sont téléchargeables par tous."
+          if grep -q 'PRIVATE KEY BLOCK' <<<"$BACKUP_GPG_PUBLIC_KEY"; then
+            echo "::error::BACKUP_GPG_PUBLIC_KEY contient une clé PRIVÉE : la supprimer immédiatement de GitHub, et n'y mettre que la clé PUBLIQUE (gpg --armor --export <EMPREINTE>). Par prudence, générer une nouvelle paire de clés."
             exit 1
           fi
-          echo "Secrets présents."
+          if ! grep -q -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' <<<"$BACKUP_GPG_PUBLIC_KEY"; then
+            echo "::error::BACKUP_GPG_PUBLIC_KEY invalide : attendu une clé publique armored (« -----BEGIN PGP PUBLIC KEY BLOCK----- » … « -----END PGP PUBLIC KEY BLOCK----- »), produite par gpg --armor --export <EMPREINTE>."
+            exit 1
+          fi
+
+          # Trousseau temporaire dédié (rien dans ~/.gnupg)
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          rm -rf "$GNUPGHOME"; mkdir -m 700 "$GNUPGHOME"
+          if ! printf '%s\n' "$BACKUP_GPG_PUBLIC_KEY" | gpg --batch --no-tty --quiet --import 2>/dev/null; then
+            echo "::error::BACKUP_GPG_PUBLIC_KEY illisible par gpg (copier-coller tronqué ?). Réexporter avec : gpg --armor --export <EMPREINTE>."
+            exit 1
+          fi
+          if [ -n "$(gpg --batch --with-colons --list-secret-keys 2>/dev/null)" ]; then
+            echo "::error::Une clé privée a été importée depuis BACKUP_GPG_PUBLIC_KEY : la retirer de GitHub et n'y mettre que la clé publique."
+            exit 1
+          fi
+          keys="$(gpg --batch --with-colons --fixed-list-mode --list-keys)"
+          if [ "$(grep -c '^pub:' <<<"$keys")" -ne 1 ]; then
+            echo "::error::BACKUP_GPG_PUBLIC_KEY doit contenir exactement UNE clé publique."
+            exit 1
+          fi
+          # Validité (champ 2) : e = expirée, r = révoquée, d/i = invalide. Capacités (champ 12) : E = chiffrement utilisable.
+          if ! awk -F: '$1=="pub" && $2 !~ /^[erdi]$/ && $12 ~ /E/ {ok=1} END {exit !ok}' <<<"$keys"; then
+            echo "::error::La clé BACKUP_GPG_PUBLIC_KEY n'a pas de sous-clé de chiffrement utilisable (expirée, révoquée ou clé de signature seule). Prolonger la clé (gpg --quick-set-expire) ou en générer une nouvelle, puis réexporter la clé publique."
+            exit 1
+          fi
+          fpr="$(awk -F: '$1=="fpr" {print $10; exit}' <<<"$keys")"
+          # Identifiants (16 hex) des (sous-)clés de chiffrement valides : attendus dans le message chiffré
+          enc_ids="$(awk -F: '($1=="pub" || $1=="sub") && $2 !~ /^[erdi]$/ && $12 ~ /e/ {print $5}' <<<"$keys" | paste -sd, -)"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "GPG_FPR=$fpr" >> "$GITHUB_ENV"
+          echo "GPG_ENC_KEYIDS=$enc_ids" >> "$GITHUB_ENV"
+          echo "Secrets présents. Clé de chiffrement : $fpr (sous-clés de chiffrement : $enc_ids)."
+          echo "Vérifier que cette empreinte est bien celle de ta clé : gpg --list-keys --fingerprint"
 
       - name: Installer le client PostgreSQL ${{ env.PG_MAJOR }}
         run: |
@@ -125,46 +189,86 @@ jobs:
             exit 1
           fi
 
-      - name: Dump chiffré (aucune donnée en clair sur le disque)
+      - name: Dump vérifié puis chiffré (aucune donnée en clair sur le disque)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
           url="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '[:space:]"'"'")"
-          mkdir -p "$RUNNER_TEMP/backup"
+          work="$RUNNER_TEMP/backup"
+          mkdir -p "$work"
           name="supabase-public-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
-          out="$RUNNER_TEMP/backup/$name"
+          out="$work/$name"
+          fifo="$work/verify.fifo"
+          toc="$work/toc.txt"   # sommaire seulement (noms des objets), jamais les données ; non envoyé
+          mkfifo -m 600 "$fifo"
+
+          # Lecteur de contrôle : pg_restore --list lit le flux EN CLAIR depuis la FIFO (en mémoire, jamais sur disque),
+          # puis « cat » vide le reste du flux pour que tee ne soit jamais bloqué / interrompu (EPIPE).
+          # (« || rc=$? » : set -e ne doit pas interrompre le lecteur avant le vidage, sinon tee recevrait SIGPIPE)
+          { rc=0; "$PGBIN/pg_restore" --list > "$toc" || rc=$?; echo "$rc" > "$work/restore.rc"; cat > /dev/null; } < "$fifo" &
+          verifier=$!
+
           # Format custom (compressé, restaurable table par table avec pg_restore), schéma public uniquement.
-          # La phrase de passe passe par le descripteur 3 (jamais en argument de commande ni dans les logs).
-          "$PGBIN/pg_dump" --dbname="$url" --schema=public --format=custom --compress=9 \
+          # Chiffrement par clé PUBLIQUE uniquement (--recipient <empreinte>, trousseau temporaire sans clé privée).
+          if ! "$PGBIN/pg_dump" --dbname="$url" --schema=public --format=custom --compress=9 \
               --no-owner --quote-all-identifiers \
-            | gpg --batch --yes --no-tty --quiet --pinentry-mode loopback --passphrase-fd 3 \
-                --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 \
-                --compress-algo none --output "$out" 3<<<"$BACKUP_PASSPHRASE"
+            | tee "$fifo" \
+            | gpg --batch --yes --no-tty --quiet --trust-model always \
+                --recipient "$GPG_FPR" --encrypt --compress-algo none \
+                --personal-cipher-preferences "AES256 AES192 AES" \
+                --output "$out"; then
+            echo "::error::Échec de pg_dump ou du chiffrement gpg (voir les messages ci-dessus) : aucune sauvegarde envoyée."
+            rm -f "$out"; wait "$verifier" || true; exit 1
+          fi
+          wait "$verifier"
+
+          if [ "$(cat "$work/restore.rc")" != "0" ]; then
+            echo "::error::pg_restore --list n'a pas pu lire le dump (archive invalide) : envoi annulé."
+            rm -f "$out"; exit 1
+          fi
+          if ! grep -Eq 'TABLE DATA public "?missions"?( |$)' "$toc"; then
+            echo "::error::La sauvegarde ne contient pas les données de la table public.missions : envoi annulé."
+            rm -f "$out"; exit 1
+          fi
+          echo "Dump valide (vérifié avant chiffrement) : $(grep -c '' "$toc") entrées dans le sommaire."
+          rm -f "$toc" "$fifo" "$work/restore.rc"
+
           echo "BACKUP_FILE=$out" >> "$GITHUB_ENV"
           echo "BACKUP_NAME=${name%.dump.gpg}" >> "$GITHUB_ENV"
           echo "Sauvegarde chiffrée : $name ($(du -h "$out" | cut -f1))"
 
-      - name: Vérifier la sauvegarde (déchiffrement en mémoire + lecture du sommaire)
-        env:
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - name: Vérifier le chiffrement (pour la bonne clé, sans pouvoir déchiffrer)
         run: |
           set -euo pipefail
-          # Le fichier doit être un message OpenPGP chiffré, pas un dump en clair
+          # Jamais un dump en clair
           if head -c 5 "$BACKUP_FILE" | grep -q '^PGDMP'; then
             echo "::error::Le fichier de sauvegarde n'est pas chiffré : envoi annulé."
-            rm -f "$BACKUP_FILE"
-            exit 1
+            rm -f "$BACKUP_FILE"; exit 1
           fi
-          toc="$(gpg --batch --no-tty --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$BACKUP_FILE" 3<<<"$BACKUP_PASSPHRASE" \
-            | "$PGBIN/pg_restore" --list)"
-          if ! grep -Eq 'TABLE DATA public "?missions"?( |$)' <<<"$toc"; then
-            echo "::error::La sauvegarde ne contient pas les données de la table public.missions."
-            exit 1
+          # Le CI n'a pas la clé privée : gpg liste les paquets puis échoue au déchiffrement (attendu).
+          packets="$(gpg --batch --no-tty --list-packets "$BACKUP_FILE" 2>&1 || true)"
+          if grep -q 'symkey enc packet' <<<"$packets"; then
+            echo "::error::Le fichier contient un chiffrement par phrase de passe (symétrique) : envoi annulé."
+            rm -f "$BACKUP_FILE"; exit 1
           fi
-          echo "Sauvegarde valide : $(grep -c '' <<<"$toc") entrées dans le sommaire."
+          ids="$(grep -oE 'pubkey enc packet: version [0-9]+, algo [0-9]+, keyid [0-9A-Fa-f]{16}' <<<"$packets" | awk '{print toupper($NF)}' | sort -u)"
+          if [ -z "$ids" ]; then
+            echo "::error::Le fichier n'est pas un message OpenPGP chiffré par clé publique : envoi annulé."
+            rm -f "$BACKUP_FILE"; exit 1
+          fi
+          for id in $ids; do
+            if ! tr ',' '\n' <<<"$GPG_ENC_KEYIDS" | grep -qix "$id"; then
+              echo "::error::Le fichier est chiffré pour une clé inattendue ($id) : envoi annulé."
+              rm -f "$BACKUP_FILE"; exit 1
+            fi
+          done
+          if ! grep -qE 'encrypted data packet|aead encrypted packet' <<<"$packets"; then
+            echo "::error::Données chiffrées absentes du fichier : envoi annulé."
+            rm -f "$BACKUP_FILE"; exit 1
+          fi
+          echo "Chiffré pour la clé $GPG_FPR (sous-clé $(paste -sd, - <<<"$ids")) ; déchiffrable uniquement avec la clé privée."
 
       - name: Envoyer l'artifact chiffré
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -177,4 +281,4 @@ jobs:
 
       - name: Nettoyage
         if: always()
-        run: rm -rf "$RUNNER_TEMP/backup"
+        run: rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/gnupg"

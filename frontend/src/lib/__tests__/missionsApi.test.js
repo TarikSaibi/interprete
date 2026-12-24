@@ -274,6 +274,29 @@ describe('vue annuelle / suggestions', () => {
     expect(rows).toHaveLength(1005);
     expect(mockCalls.filter((c) => c[0] === 'range')).toEqual([['range', 0, 999], ['range', 1000, 1999]]);
   });
+  test('listMissionsForPeriod : filtre user_id + bornes [from, to[, colonnes des statistiques (sans notes)', async () => {
+    mockResult.current = { data: [{ id: 7 }], error: null };
+    await expect(api.listMissionsForPeriod('u1', '2026-10-01', '2027-01-01')).resolves.toEqual([{ id: 7 }]);
+    expect(mockCalls).toEqual([
+      ['from', 'missions'],
+      ['select', api.STATS_COLUMNS],
+      ['eq', 'user_id', 'u1'],
+      ['gte', 'mission_date', '2026-10-01'],
+      ['lt', 'mission_date', '2027-01-01'],
+      ['order', 'mission_date', { ascending: true }],
+      ['order', 'id', { ascending: true }],
+      ['range', 0, 999],
+    ]);
+    expect(api.STATS_COLUMNS).toContain('breakdown');
+    expect(api.STATS_COLUMNS).not.toMatch(/notes|\*/);
+  });
+  test('listMissionsForPeriod : pagine et propage l\'erreur', async () => {
+    const page = (n, start) => Array.from({ length: n }, (_, i) => ({ id: start + i }));
+    mockQueue.push({ data: page(1000, 0), error: null }, { data: [], error: null });
+    await expect(api.listMissionsForPeriod('u1', '2026-01-01', '2027-01-01')).resolves.toHaveLength(1000);
+    mockResult.current = { data: null, error: new Error('boom') };
+    await expect(api.listMissionsForPeriod('u1', '2026-01-01', '2027-01-01')).rejects.toThrow('boom');
+  });
   test('listMissionsForYears propage l\'erreur', async () => {
     mockResult.current = { data: null, error: new Error('boom') };
     await expect(api.listMissionsForYears('u1', 2025, 2026)).rejects.toThrow('boom');

@@ -5,10 +5,9 @@ import { listMissionsForYears } from '@/lib/missionsApi';
 import { yearlyCA, pct } from '@/lib/yearly';
 import { eur } from '@/lib/format';
 import { frError } from '@/lib/errors';
+import { useChartColors } from '@/hooks/useTheme';
 
-// Couleurs des séries (validées daltonisme / contraste sur fond clair) : année N bleu, N-1 ambre
-const COLOR_N = '#2563EB';
-const COLOR_PREV = '#D97706';
+// Couleurs des séries (validées daltonisme / contraste, fond clair et sombre) : année N bleu, N-1 ambre
 
 // Axe Y compact : « 1,5 k€ »
 const axisEur = (v) =>
@@ -39,6 +38,7 @@ export const YearlyCA = ({ userId, refreshToken, initialYear = new Date().getFul
   }, [load, refreshToken]);
 
   const y = useMemo(() => yearlyCA(missions, year), [missions, year]);
+  const c = useChartColors();
   const navBtn = 'h-10 w-10 inline-flex items-center justify-center border border-slate-300 rounded-sm hover:bg-slate-50';
   const prevLabel = `CA ${year - 1}`;
   const curLabel = `CA ${year}`;
@@ -114,17 +114,19 @@ export const YearlyCA = ({ userId, refreshToken, initialYear = new Date().getFul
               {/* initialDimension : taille provisoire avant la première mesure du conteneur */}
               <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 720, height: 264 }}>
                 <BarChart data={y.months} barGap={2} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="short" tickLine={false} axisLine={{ stroke: '#cbd5e1' }} tick={{ fontSize: 12, fill: '#475569' }} />
-                  <YAxis tickFormatter={axisEur} tickLine={false} axisLine={false} width={64} tick={{ fontSize: 12, fill: '#475569' }} />
+                  <CartesianGrid vertical={false} stroke={c.grid} />
+                  <XAxis dataKey="short" tickLine={false} axisLine={{ stroke: c.axis }} tick={{ fontSize: 12, fill: c.tick }} />
+                  <YAxis tickFormatter={axisEur} tickLine={false} axisLine={false} width={64} tick={{ fontSize: 12, fill: c.tick }} />
                   <Tooltip
-                    cursor={{ fill: '#f1f5f9' }}
+                    cursor={{ fill: c.cursor }}
+                    contentStyle={c.tooltip}
+                    labelStyle={{ color: c.tooltip.color }}
                     formatter={(v, name) => [eur(v), name]}
                     labelFormatter={(_l, p) => (p?.[0]?.payload ? `${p[0].payload.long}` : '')}
                   />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="ca" name={curLabel} fill={COLOR_N} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="prev" name={prevLabel} fill={COLOR_PREV} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: c.tick }} />
+                  <Bar dataKey="ca" name={curLabel} fill={c.primary} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="prev" name={prevLabel} fill={c.secondary} radius={[4, 4, 0, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

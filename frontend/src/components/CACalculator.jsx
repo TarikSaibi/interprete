@@ -1,16 +1,16 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calculator, LogOut, Pencil, Save, X } from 'lucide-react';
+import { BarChart3, Calculator, Pencil, Save, X } from 'lucide-react';
 import {
   computeMissionCA, computePagesCA, MEAL_ALLOWANCE, TARIF_REGIMES, PAGE_TRANSLATION_RATE, PAGE_WORDS, MAX_PAGES,
 } from '@/lib/caCalculator';
-import { isSupabaseConfigured, signOutAndRedirect } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { createMission, currentMonth, listRecentClients, missionChangeKind, updateMission } from '@/lib/missionsApi';
 import { useSession } from '@/hooks/useSession';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { LoginForm } from '@/components/missions/LoginForm';
 import { MissionHistory } from '@/components/missions/MissionHistory';
-import { ModeSwitch } from '@/components/missions/ModeSwitch';
+import { AppHeader } from '@/components/missions/AppHeader';
 import { ClientInput } from '@/components/missions/ClientInput';
 import { rankClients } from '@/lib/clientSuggestions';
 import { DateInputFr, DatePickerButton, TimeSelectFr, todayIso } from '@/components/missions/FrInputs';
@@ -25,9 +25,6 @@ const MODES = [
   { id: 'hourly', label: "Interprète (à l'heure)" },
   { id: 'pages', label: 'Traduction écrite (à la page)' },
 ];
-
-// Vue annuelle (recharts) chargée à la demande : n'alourdit pas le bundle de la vitrine
-const YearlyCA = lazy(() => import('@/components/missions/YearlyCA').then((m) => ({ default: m.YearlyCA })));
 
 const toIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -142,28 +139,7 @@ export const CACalculator = () => {
 
   return (
     <div className="min-h-screen bg-white">
-      <header className="bg-[#0A192F] text-white py-4 sm:py-6 border-b border-slate-800">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white text-[#0A192F] rounded-sm" aria-hidden="true">
-                <Calculator className="h-5 w-5" />
-              </div>
-              <h1 className="font-headings font-bold text-lg sm:text-xl">Calculateur de CA de mission</h1>
-            </div>
-            {session && (
-              <div className="flex items-center gap-2 sm:gap-3 text-sm text-slate-300">
-                <span className="hidden lg:inline">{session.user.email}</span>
-                {isAdmin && <ModeSwitch mode="user" />}
-                <button type="button" onClick={signOutAndRedirect} aria-label="Déconnexion"
-                  className="inline-flex items-center gap-1.5 px-3 h-10 border border-slate-600 rounded-sm hover:bg-white/10">
-                  <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Déconnexion</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      <AppHeader title="Calculateur de CA de mission" icon={Calculator} session={session} isAdmin={isAdmin} />
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12 space-y-6 sm:space-y-8">
         <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
@@ -403,9 +379,10 @@ export const CACalculator = () => {
             <MissionHistory month={month} onMonthChange={setMonth} refreshToken={refreshToken}
               onEdit={startEdit} editingId={editing?.id}
               onDeleted={(m) => editing?.id === m.id && cancelEdit()} />
-            <Suspense fallback={<p role="status" className="text-sm text-slate-500">Chargement du CA annuel…</p>}>
-              <YearlyCA userId={userId} refreshToken={refreshToken} />
-            </Suspense>
+            <Link to="/calculateur-ca/stats" data-testid="stats-link"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[44px] border border-[#1E3A8A] text-[#1E3A8A] font-semibold rounded-sm hover:bg-slate-50 transition-colors">
+              <BarChart3 className="h-4 w-4" aria-hidden="true" /> Voir les statistiques
+            </Link>
           </>
         )}
 

@@ -29,14 +29,12 @@ jest.mock('@/lib/missionsApi', () => ({
   listMissionsForYears: jest.fn(),
 }));
 
-// Vue annuelle testée à part (YearlyCA.test.js) : simple marqueur ici
-jest.mock('@/components/missions/YearlyCA', () => ({
-  YearlyCA: ({ userId }) => require('react').createElement('div', { 'data-testid': 'yearly-ca' }, `CA annuel ${userId}`),
-}));
-
 jest.mock('react-router-dom', () => {
   const R = require('react');
-  return { Link: ({ to, children, ...p }) => R.createElement('a', { href: to, ...p }, children) };
+  const Link = ({ to, children, ...p }) => R.createElement('a', { href: to, ...p }, children);
+  const NavLink = ({ to, children, className, end, ...p }) =>
+    R.createElement('a', { href: to, className: typeof className === 'function' ? className({ isActive: false }) : className, ...p }, children);
+  return { Link, NavLink };
 });
 
 const React = require('react');
@@ -395,15 +393,21 @@ describe('suggestions de clients et vue annuelle', () => {
     expect(opts).toEqual(['Tribunal X', 'Commissariat Paris 18e']);
   });
 
-  test('vue annuelle affichée une fois connecté', async () => {
+  test('connecté : lien « Voir les statistiques » (la vue annuelle est sur la page Statistiques)', async () => {
     await renderCalc({ loggedIn: true });
     await flush();
-    expect($('[data-testid="yearly-ca"]').textContent).toBe('CA annuel u-test');
+    expect($('[data-testid="stats-link"]').getAttribute('href')).toBe('/calculateur-ca/stats');
+    expect($('[data-testid="stats-link"]').textContent).toContain('Voir les statistiques');
+    expect(api.listMissionsForYears).not.toHaveBeenCalled();
+    // navigation entre pages du suivi + sélecteur de thème dans l'en-tête
+    const nav = $('nav[aria-label="Pages du suivi"]');
+    expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats']);
+    expect($('[data-testid="theme-toggle"]')).not.toBeNull();
   });
 
-  test('non connecté : pas de suggestions ni de vue annuelle', async () => {
+  test('non connecté : pas de suggestions ni de lien statistiques', async () => {
     await renderCalc();
     expect(api.listRecentClients).not.toHaveBeenCalled();
-    expect($('[data-testid="yearly-ca"]')).toBeNull();
+    expect($('[data-testid="stats-link"]')).toBeNull();
   });
 });

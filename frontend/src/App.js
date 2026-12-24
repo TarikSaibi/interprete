@@ -1,5 +1,5 @@
 import "@/App.css";
-import React, { useEffect } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
@@ -16,7 +16,13 @@ import { PrivacyPolicy } from "@/components/PrivacyPolicy";
 import { CACalculator } from "@/components/CACalculator";
 import { AdminPage } from "@/components/admin/AdminPage";
 import { SetPasswordPage } from "@/components/missions/SetPasswordPage";
+import { UpdateBanner } from "@/components/UpdateBanner";
+import { ChunkErrorBoundary, ChunkLoaded } from "@/components/ChunkErrorBoundary";
 import { authLinkType } from "@/lib/supabase";
+
+// Statistiques (recharts) chargées à la demande : n'alourdissent ni la vitrine ni le calculateur
+const StatsPage = lazy(() => import("@/components/missions/StatsPage"));
+const STATS_PATH = "/calculateur-ca/stats";
 
 const SET_PASSWORD_PATH = "/definir-mot-de-passe";
 
@@ -71,10 +77,22 @@ function App() {
           <Route path="/mentions-legales" element={<LegalNotice />} />
           <Route path="/politique-confidentialite" element={<PrivacyPolicy />} />
           <Route path="/calculateur-ca" element={<CACalculator />} />
+          <Route
+            path={STATS_PATH}
+            element={
+              <ChunkErrorBoundary>
+                <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-slate-500">Chargement des statistiques…</p>}>
+                  <StatsPage />
+                  <ChunkLoaded />
+                </Suspense>
+              </ChunkErrorBoundary>
+            }
+          />
           <Route path="/admin" element={<AdminPage />} />
           <Route path={SET_PASSWORD_PATH} element={<SetPasswordPage />} />
         </Routes>
       </BrowserRouter>
+      <UpdateBanner />
     </div>
   );
 }

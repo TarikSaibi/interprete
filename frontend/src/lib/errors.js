@@ -9,6 +9,8 @@ const RULES = [
   [/password should be at least/i, 'Mot de passe trop court.'],
   [/weak password|password is known to be weak/i, 'Mot de passe trop faible : choisis-en un plus robuste.'],
   [/jwt expired|session.*(expired|missing)|not authenticated/i, 'Session expirée : reconnecte-toi.'],
+  // Trigger missions_guard_amounts (migration 006) : montant incohérent ou réécrit sans changement de saisie
+  [/missions_guard/i, 'Enregistrement refusé : le montant ne correspond pas à la saisie (barème). Recharge la page puis réessaie ; si le problème persiste, supprime puis ressaisis la mission.'],
   [/permission denied|row-level security/i, "Action non autorisée pour ce compte."],
 ];
 

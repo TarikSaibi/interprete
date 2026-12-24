@@ -13,6 +13,8 @@ import {
   MissionCard, MissionBreakdown, MobileTotal, TypeBadge, TypeSubtotals, SubtotalRows, missionWhen,
 } from '@/components/missions/MissionCards';
 import { ModeSwitch } from '@/components/missions/ModeSwitch';
+import { ICON_BOX } from '@/components/missions/onDarkStyles';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { Link } from 'react-router-dom';
 import { frError } from '@/lib/errors';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -52,19 +54,22 @@ const Shell = ({ session, isAdmin, children }) => {
     <header className="bg-[#0A192F] text-white py-4 sm:py-6 border-b border-slate-800">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-white text-[#0A192F] rounded-sm" aria-hidden="true"><ShieldCheck className="h-5 w-5" /></div>
+          <div className={`p-2 rounded-sm ${ICON_BOX}`} aria-hidden="true"><ShieldCheck className="h-5 w-5" /></div>
           <h1 className="font-headings font-bold text-lg sm:text-xl">Administration des missions</h1>
         </div>
+        <div className="flex items-center gap-2 sm:gap-3 text-sm text-slate-300">
+          <ThemeToggle variant="onDark" />
         {session && (
-          <div className="flex items-center gap-3 text-sm text-slate-300">
+          <>
             <span className="hidden lg:inline">{session.user.email}</span>
             {isAdmin && <ModeSwitch mode="admin" />}
             <button type="button" onClick={signOutAndRedirect} aria-label="Déconnexion"
               className="inline-flex items-center gap-1.5 px-3 h-10 border border-slate-600 rounded-sm hover:bg-white/10">
               <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Déconnexion</span>
             </button>
-          </div>
+          </>
         )}
+        </div>
       </div>
     </header>
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">

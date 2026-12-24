@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export const PrivacyPolicy = () => {
@@ -9,13 +10,14 @@ export const PrivacyPolicy = () => {
     <div className="min-h-screen bg-white">
       {/* Header simplifié */}
       <header className="bg-[#0A192F] text-white py-6 border-b border-slate-800">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-white text-[#0A192F] rounded-sm">
+            <div className="p-2 bg-white text-[#0A192F] dark:bg-slate-200 dark:text-[#0A192F] rounded-sm" aria-hidden="true">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <h1 className="font-headings font-bold text-xl">Politique de Confidentialité</h1>
           </div>
+          <ThemeToggle variant="onDark" />
         </div>
       </header>
 

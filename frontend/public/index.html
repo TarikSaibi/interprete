@@ -9,6 +9,18 @@
         <link rel="canonical" href="https://kenzaalim-interprete.fr/" />
         <link rel="icon" href="%PUBLIC_URL%/favicon.svg" type="image/svg+xml" />
 
+        <!-- PWA (application installable) -->
+        <link rel="manifest" href="%PUBLIC_URL%/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="%PUBLIC_URL%/apple-touch-icon.png" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="CA missions" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+
+        <!-- Thème clair / sombre appliqué AVANT le rendu (pas de flash blanc) : script externe SYNCHRONE
+             (aucun script inline, compatible avec une future CSP sans 'unsafe-inline'). Même logique que src/lib/theme.js -->
+        <script src="%PUBLIC_URL%/theme-init.js"></script>
+
         <!-- Partage (Open Graph / réseaux sociaux) -->
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="fr_FR" />
@@ -41,16 +53,8 @@
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link rel="preconnect" href="https://images.pexels.com" />
         <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
-        <script>
-            // Gestion du routing côté client pour GitHub Pages
-            (function() {
-                var redirect = sessionStorage.redirect;
-                delete sessionStorage.redirect;
-                if (redirect && redirect != location.href) {
-                    history.replaceState(null, null, redirect);
-                }
-            })();
-        </script>
+        <!-- Routes profondes GitHub Pages : restaure l'URL mémorisée par 404.html -->
+        <script src="%PUBLIC_URL%/spa-redirect.js"></script>
     </head>
     <body>
         <noscript>Activez JavaScript pour afficher ce site. Urgences : 06 71 42 24 92.</noscript>

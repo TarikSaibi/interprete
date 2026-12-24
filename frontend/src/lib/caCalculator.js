@@ -106,12 +106,14 @@ function getRegimeForInstant(instant) {
   return isNight ? TARIF_REGIMES[1] : TARIF_REGIMES[0];
 }
 
-// date: 'YYYY-MM-DD', startTime/endTime: 'HH:mm'
-export function computeMissionCA({ date, startTime, endTime }) {
+// Début / fin réels d'une mission (heure locale) : gère le passage de minuit et les changements d'heure
+// (durée = écart réel entre les deux instants). Partagé avec les statistiques (src/lib/stats.js).
+// date: 'YYYY-MM-DD', startTime/endTime: 'HH:mm' (ou 'HH:mm:ss') ; null si saisie invalide ou durée nulle.
+export function missionInterval({ date, startTime, endTime }) {
   if (!date || !startTime || !endTime) return null;
 
-  const [sh, sm] = startTime.split(':').map(Number);
-  const [eh, em] = endTime.split(':').map(Number);
+  const [sh, sm] = String(startTime).split(':').map(Number);
+  const [eh, em] = String(endTime).split(':').map(Number);
   const start = new Date(`${date}T00:00:00`);
   start.setHours(sh, sm, 0, 0);
 
@@ -121,9 +123,16 @@ export function computeMissionCA({ date, startTime, endTime }) {
   if (end < start) {
     end.setDate(end.getDate() + 1); // mission à cheval sur minuit
   }
+  return { start, end, durationMinutes: (end.getTime() - start.getTime()) / 60000 };
+}
+
+// date: 'YYYY-MM-DD', startTime/endTime: 'HH:mm'
+export function computeMissionCA({ date, startTime, endTime }) {
+  const interval = missionInterval({ date, startTime, endTime });
+  if (!interval) return null;
+  const { start, end, durationMinutes } = interval;
   const endsNextDay = end.getDate() !== start.getDate();
 
-  const durationMinutes = (end.getTime() - start.getTime()) / 60000;
   const hoursCount = Math.max(1, Math.ceil(durationMinutes / 60));
 
   const breakdown = [];

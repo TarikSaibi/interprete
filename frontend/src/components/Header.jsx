@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Phone, Menu, X, Scale } from 'lucide-react';
 import { INTERPRETER } from '@/constants/testIds';
 import { PHONE_DISPLAY, PHONE_HREF } from '@/constants/contact';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 export const Header = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -32,7 +33,7 @@ export const Header = () => {
                 Kenza ALIM
               </div>
               <div 
-                className="text-xs text-slate-500 font-medium tracking-wide hidden sm:block"
+                className="text-xs text-slate-500 font-medium tracking-wide hidden sm:block lg:hidden xl:block"
                 data-testid={INTERPRETER.professionalTitle}
               >
                 Interprète-Traducteur Judiciaire Assermenté
@@ -41,7 +42,7 @@ export const Header = () => {
           </div>
 
           {/* Desktop Navigation */}
-          <nav aria-label="Navigation principale" className="hidden lg:flex items-center gap-6">
+          <nav aria-label="Navigation principale" className="hidden lg:flex items-center gap-4 xl:gap-6">
             {navLinks.map((link) => (
               <a
                 key={link.name}
@@ -55,11 +56,12 @@ export const Header = () => {
           </nav>
 
           {/* Phone Call CTA */}
-          <div className="hidden sm:flex items-center">
+          <div className="hidden sm:flex items-center gap-3">
+            <ThemeToggle />
             <a
               href={PHONE_HREF}
               data-testid={INTERPRETER.headerPhoneCta}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0A192F] hover:bg-[#1E3A8A] text-white font-semibold text-sm transition-all duration-200 rounded-sm shadow-sm hover:shadow"
+              className="inline-flex items-center gap-2 px-4 xl:px-5 py-2.5 whitespace-nowrap bg-[#0A192F] hover:bg-[#1E3A8A] text-white font-semibold text-sm transition-all duration-200 rounded-sm shadow-sm hover:shadow"
             >
               <Phone className="h-4 w-4" />
               <span>{PHONE_DISPLAY}</span>
@@ -106,6 +108,10 @@ export const Header = () => {
                 {link.name}
               </a>
             ))}
+            <div className="sm:hidden flex items-center justify-between gap-3 px-3 py-2">
+              <span className="text-sm font-medium text-slate-700">Thème</span>
+              <ThemeToggle />
+            </div>
             <div className="pt-4 pb-2 border-t border-slate-100">
               <a
                 href={PHONE_HREF}

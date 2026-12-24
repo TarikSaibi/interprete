@@ -1,6 +1,7 @@
 // craco.config.js
 const path = require("path");
 require("dotenv").config();
+const { precacheTransform } = require("./config/precacheFilter");
 
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
@@ -102,6 +103,24 @@ let webpackConfig = {
             '**/public/**',
         ],
       };
+
+      if (!isDevServer) {
+        // Pas de script inline dans index.html (équivalent de INLINE_RUNTIME_CHUNK=false, sans fichier .env) :
+        // le runtime webpack est servi comme fichier static/js/runtime-main.*.js.
+        webpackConfig.plugins = webpackConfig.plugins.filter(
+          (p) => p.constructor && p.constructor.name !== "InlineChunkHtmlPlugin"
+        );
+        // Service worker : précache limité à index.html + point d'entrée principal (config/precacheFilter.js)
+        const injectManifest = webpackConfig.plugins.find(
+          (p) => p.constructor && p.constructor.name === "InjectManifest"
+        );
+        if (injectManifest && injectManifest.config) {
+          injectManifest.config.manifestTransforms = [
+            ...(injectManifest.config.manifestTransforms || []),
+            precacheTransform,
+          ];
+        }
+      }
 
       // Add health check plugin to webpack if enabled
       if (config.enableHealthCheck && healthPluginInstance) {

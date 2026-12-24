@@ -8,6 +8,43 @@ const digits = (s, max) => s.replace(/\D/g, '').slice(0, max);
 // ---- Date : affichage jj/mm/aaaa, valeur ISO 'YYYY-MM-DD' ----
 const formatDateText = (d) => [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join('/');
 
+// Années acceptées (identiques aux bornes min/max du calendrier natif)
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2099;
+
+// Filtre la saisie chiffre par chiffre : jour 01-31, mois 01-12, année 20xx.
+// Un chiffre impossible arrête la saisie (rien n'est ajouté après) ; « 4 » en début de jour ou de mois
+// devient « 04 » (saisie rapide). Idempotent : refiltrer un résultat le laisse inchangé.
+export function sanitizeDateDigits(raw) {
+  let out = '';
+  for (const c of raw) {
+    const n = Number(c);
+    const p = out.length;
+    if (p === 0) {
+      if (n > 3) out += '0';
+      out += c;
+    } else if (p === 1) {
+      if ((out[0] === '0' && n === 0) || (out[0] === '3' && n > 1)) break;
+      out += c;
+    } else if (p === 2) {
+      if (n > 1) out += '0';
+      out += c;
+    } else if (p === 3) {
+      if ((out[2] === '0' && n === 0) || (out[2] === '1' && n > 2)) break;
+      out += c;
+    } else if (p === 4) {
+      if (c !== '2') break;
+      out += c;
+    } else if (p === 5) {
+      if (c !== '0') break;
+      out += c;
+    } else if (p < 8) {
+      out += c;
+    }
+  }
+  return out.slice(0, 8);
+}
+
 function dateTextToIso(text) {
   const d = digits(text, 8);
   if (d.length !== 8) return '';
@@ -15,7 +52,7 @@ function dateTextToIso(text) {
   const month = Number(d.slice(2, 4));
   const year = Number(d.slice(4, 8));
   const dt = new Date(year, month - 1, day);
-  if (year < 1900 || dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return '';
+  if (year < MIN_YEAR || year > MAX_YEAR || dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return '';
   return `${d.slice(4, 8)}-${d.slice(2, 4)}-${d.slice(0, 2)}`;
 }
 
@@ -46,65 +83,54 @@ export const DateInputFr = ({ value, onChange, className, ...props }) => {
       maxLength={10}
       value={text}
       onChange={(e) => {
-        const next = formatDateText(digits(e.target.value, 8));
+        const next = formatDateText(sanitizeDateDigits(digits(e.target.value, 8)));
         setText(next);
         onChange(dateTextToIso(next));
       }}
       aria-invalid={invalid}
+      title={invalid ? 'Date invalide (ex. 31/02 n\'existe pas)' : undefined}
       className={`${className} ${invalid ? 'border-red-500' : ''}`}
       {...props}
     />
   );
 };
 
-// ---- Calendrier : vrai bouton qui ouvre le sélecteur de date natif du système (aucune dépendance) ----
-// L'<input type="date"> reste dans le DOM (showPicker() refuse un élément non rendu, donc pas de display:none)
-// mais il est invisible, hors tabulation et ne reçoit aucun clic : c'est le bouton, sur toute sa surface,
-// qui l'ouvre. Valeur échangée au format ISO 'YYYY-MM-DD' ; '' quand l'utilisateur efface la date.
-export const openNativePicker = (el) => {
-  if (!el) return;
-  try {
-    if (typeof el.showPicker === 'function') {
-      el.showPicker(); // Chrome/Edge 99+, Firefox 101+, Safari 16+
-      return;
-    }
-  } catch {
-    /* NotAllowedError / non pris en charge : repli ci-dessous */
-  }
-  try {
-    el.focus(); // iOS / Android anciens : le focus d'un champ date ouvre le sélecteur
-    el.click();
-  } catch {
-    /* rien de plus à tenter */
-  }
-};
-
+// ---- Calendrier : ouvre le sélecteur de date natif du système (aucune dépendance) ----
+// L'<input type="date"> invisible est posé PAR-DESSUS l'icône et reçoit directement le toucher / clic :
+// sur iPhone, Safari n'ouvre sa roue de dates de façon fiable que sur un vrai toucher du champ
+// (showPicker() ou un focus() programmé y échouent souvent). Sur ordinateur, où cliquer dans le champ
+// n'ouvre pas toujours le calendrier, on appelle aussi showPicker() dans le clic.
+// Valeur échangée au format ISO 'YYYY-MM-DD' ; '' quand l'utilisateur efface la date.
 export const DatePickerButton = ({ value, onChange, label = 'Choisir une date dans le calendrier' }) => {
-  const inputRef = React.useRef(null);
+  const showPicker = (el) => {
+    try {
+      if (typeof el.showPicker === 'function') el.showPicker();
+    } catch {
+      /* déjà ouvert / non autorisé : le comportement natif du champ prend le relais */
+    }
+  };
   return (
-    <span className="relative inline-flex shrink-0 h-11 sm:h-10 w-11 sm:w-10">
+    <span className="group relative inline-flex shrink-0 h-11 sm:h-10 w-11 sm:w-10 items-center justify-center border border-slate-300 rounded-sm bg-white text-slate-600 hover:bg-slate-100 hover:text-[#0A192F] focus-within:ring-1 focus-within:ring-[#1E3A8A]">
+      <svg viewBox="0 0 24 24" className="h-5 w-5 pointer-events-none" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+      </svg>
       <input
-        ref={inputRef}
         type="date"
-        tabIndex={-1}
-        aria-hidden="true"
-        value={value || ''}
-        min="2000-01-01"
-        max="2099-12-31"
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 w-full h-full opacity-0 pointer-events-none text-base"
-      />
-      <button
-        type="button"
         aria-label={label}
         title={label}
-        onClick={() => openNativePicker(inputRef.current)}
-        className="relative h-full w-full inline-flex items-center justify-center border border-slate-300 rounded-sm bg-white text-slate-600 hover:bg-slate-100 hover:text-[#0A192F]"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
-        </svg>
-      </button>
+        value={value || ''}
+        min={`${MIN_YEAR}-01-01`}
+        max={`${MAX_YEAR}-12-31`}
+        onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => showPicker(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            showPicker(e.currentTarget);
+          }
+        }}
+        className="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer appearance-none text-base"
+      />
     </span>
   );
 };

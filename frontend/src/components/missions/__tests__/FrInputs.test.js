@@ -31,19 +31,20 @@ function type(el, value) {
 }
 
 describe('DatePickerButton', () => {
-  test('vrai bouton accessible + input date natif ISO masqué (pas display:none), cible tactile >= 40 px', () => {
+  test('input date natif invisible posé sur l\'icône, touchable directement (iPhone), accessible, cible >= 40 px', () => {
     render(<DatePickerButton value="2026-11-13" onChange={() => {}} />);
     const input = container.querySelector('input[type="date"]');
-    const button = container.querySelector('button');
     expect(input.value).toBe('2026-11-13');
-    expect(button.getAttribute('type')).toBe('button');
-    expect(button.getAttribute('aria-label')).toBe('Choisir une date dans le calendrier');
-    expect(input.getAttribute('tabindex')).toBe('-1');
-    expect(input.getAttribute('aria-hidden')).toBe('true');
+    expect(input.getAttribute('aria-label')).toBe('Choisir une date dans le calendrier');
+    expect(input.getAttribute('tabindex')).toBeNull(); // atteignable au clavier
+    expect(input.getAttribute('aria-hidden')).toBeNull();
     expect(input.className).toMatch(/opacity-0/);
-    expect(input.className).toMatch(/pointer-events-none/);
+    expect(input.className).toMatch(/absolute inset-0/);
+    expect(input.className).not.toMatch(/pointer-events-none/); // reçoit le toucher (iOS)
     expect(input.className).not.toMatch(/\bhidden\b/);
     expect(input.className).toMatch(/text-base/); // pas de zoom iOS
+    expect(input.getAttribute('min')).toBe('2000-01-01');
+    expect(input.getAttribute('max')).toBe('2099-12-31');
     expect(container.firstChild.className).toMatch(/h-11 sm:h-10 w-11 sm:w-10/);
   });
 
@@ -66,36 +67,29 @@ describe('DatePickerButton', () => {
     expect(calls).toEqual(['2026-12-25', '']);
   });
 
-  test('clic sur le bouton : appelle showPicker()', () => {
+  test('clic / Entrée / Espace sur le champ : appelle showPicker() (ordinateur)', () => {
     render(<DatePickerButton value="" onChange={() => {}} />);
     const input = container.querySelector('input');
     let n = 0;
     input.showPicker = () => {
       n += 1;
     };
-    act(() => container.querySelector('button').click());
+    act(() => input.click());
     expect(n).toBe(1);
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })));
+    expect(n).toBe(3);
   });
 
-  test('showPicker absent ou en erreur -> repli focus() + click() sur l\'input, sans exception', () => {
+  test('showPicker absent ou en erreur -> aucune exception (le toucher natif ouvre le calendrier)', () => {
     render(<DatePickerButton value="" onChange={() => {}} />);
     const input = container.querySelector('input');
-    const button = container.querySelector('button');
-    let clicks = 0;
-    input.addEventListener('click', () => {
-      clicks += 1;
-    });
-
     input.showPicker = () => {
-      throw new Error('NotAllowedError');
+      throw new Error('InvalidStateError');
     };
-    expect(() => act(() => button.click())).not.toThrow();
-    expect(document.activeElement).toBe(input);
-    expect(clicks).toBe(1);
-
+    expect(() => act(() => input.click())).not.toThrow();
     input.showPicker = undefined;
-    act(() => button.click());
-    expect(clicks).toBe(2);
+    expect(() => act(() => input.click())).not.toThrow();
   });
 
   test('le calendrier s\'ouvre sur la date déjà saisie au clavier ; effacer vide le champ jj/mm/aaaa', () => {
@@ -149,13 +143,43 @@ describe('DateInputFr (saisie clavier)', () => {
     expect(el.getAttribute('aria-invalid')).toBe('false');
   });
 
-  test.each([['31022026'], ['29022026'], ['32012026'], ['01131999'], ['01011899']])('date impossible %p -> "" et aria-invalid', (input) => {
+  // Dates au bon format mais qui n'existent pas : saisie complète, signalée invalide
+  test.each([['31022026'], ['29022026'], ['31042026']])('date impossible %p -> "" et aria-invalid', (input) => {
     const calls = [];
     render(<DateInputFr value="" onChange={(v) => calls.push(v)} className="" />);
     const el = container.querySelector('input');
     type(el, input);
     expect(calls[calls.length - 1]).toBe('');
     expect(el.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  // Chiffres aberrants : bloqués pendant la frappe (rien n'est ajouté après le premier chiffre impossible)
+  test.each([
+    ['04404040', '04/04'], // mois « 40 » -> « 04 », puis année « 4040 » refusée
+    ['32012026', '3'], // jour 32
+    ['00122026', '0'], // jour 00
+    ['01131999', '01/1'], // mois 13
+    ['01002026', '01/0'], // mois 00
+    ['01011899', '01/01'], // année hors 2000-2099
+    ['01013026', '01/01'],
+  ])('saisie aberrante %p -> bloquée à %p, valeur ""', (input, shown) => {
+    const calls = [];
+    render(<DateInputFr value="" onChange={(v) => calls.push(v)} className="" />);
+    const el = container.querySelector('input');
+    type(el, input);
+    expect(el.value).toBe(shown);
+    expect(calls[calls.length - 1]).toBe('');
+  });
+
+  test.each([
+    ['4', '04'], // jour 4 -> 04
+    ['0452026', '04/05/2026'], // mois 5 -> 05
+    ['943', '09/04'], // 9 -> 09, puis 4 -> mois 04, puis année « 3… » refusée
+  ])('saisie rapide %p -> %p', (input, shown) => {
+    render(<DateInputFr value="" onChange={() => {}} className="" />);
+    const el = container.querySelector('input');
+    type(el, input);
+    expect(el.value).toBe(shown);
   });
 
   test('todayIso() au format AAAA-MM-JJ', () => {

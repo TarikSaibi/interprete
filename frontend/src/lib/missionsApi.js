@@ -107,18 +107,18 @@ export async function updateMission(original, input, result) {
   return data;
 }
 
-// Missions de l'utilisateur sur les années [fromYear, toYear] (colonnes utiles au CA uniquement).
+// Missions de l'utilisateur dont la date est dans [from, to[ (ISO), colonnes `columns` uniquement.
 // Filtre explicite sur user_id en plus de la RLS ; pagination (l'API renvoie 1000 lignes max par requête).
 const PAGE_SIZE = 1000;
-export async function listMissionsForYears(userId, fromYear, toYear) {
+async function listMissionsBetween(userId, from, to, columns) {
   const rows = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from('missions')
-      .select('id, mission_date, mission_type, amount, meal_amount')
+      .select(columns)
       .eq('user_id', userId)
-      .gte('mission_date', `${fromYear}-01-01`)
-      .lt('mission_date', `${toYear + 1}-01-01`)
+      .gte('mission_date', from)
+      .lt('mission_date', to)
       .order('mission_date', { ascending: true })
       .order('id', { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -126,6 +126,18 @@ export async function listMissionsForYears(userId, fromYear, toYear) {
     rows.push(...(data || []));
     if (!data || data.length < PAGE_SIZE) return rows;
   }
+}
+
+// Missions des années [fromYear, toYear] (colonnes utiles au CA uniquement)
+export function listMissionsForYears(userId, fromYear, toYear) {
+  return listMissionsBetween(userId, `${fromYear}-01-01`, `${toYear + 1}-01-01`, 'id, mission_date, mission_type, amount, meal_amount');
+}
+
+// Missions de la période [from, to[ pour la page Statistiques (montants et détail ENREGISTRÉS, jamais recalculés)
+export const STATS_COLUMNS =
+  'id, mission_date, mission_type, start_time, end_time, hours_count, pages_count, amount, meal_amount, breakdown, client';
+export function listMissionsForPeriod(userId, from, to) {
+  return listMissionsBetween(userId, from, to, STATS_COLUMNS);
 }
 
 // Clients déjà saisis par l'utilisateur (500 missions les plus récentes), pour les suggestions
