@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { BarChart3, Calculator, Landmark, LogOut } from 'lucide-react';
+import { BarChart3, Calculator, LogOut } from 'lucide-react';
 import { signOutAndRedirect } from '@/lib/supabase';
 import { ModeSwitch } from '@/components/missions/ModeSwitch';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -9,10 +9,9 @@ import { ACTIVE_ON_DARK, ICON_BOX, INACTIVE_ON_DARK } from '@/components/mission
 export const APP_LINKS = [
   { to: '/calculateur-ca', label: 'Calculateur', icon: Calculator },
   { to: '/calculateur-ca/stats', label: 'Statistiques', icon: BarChart3 },
-  { to: '/calculateur-ca/fiscal', label: 'Fiscal', icon: Landmark },
 ];
 
-// En-tête des pages privées (calculateur, statistiques, fiscal) : titre, navigation, mode admin, déconnexion.
+// En-tête des pages privées (calculateur, statistiques) : titre, navigation, mode admin, déconnexion.
 export const AppHeader = ({ title, icon: Icon = Calculator, session, isAdmin }) => (
   <header className="bg-[#0A192F] text-white py-4 sm:py-6 border-b border-slate-800">
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3">
@@ -36,15 +35,15 @@ export const AppHeader = ({ title, icon: Icon = Calculator, session, isAdmin }) 
         </div>
       </div>
       {session && (
-        <nav aria-label="Pages du suivi" className="grid grid-cols-3 sm:inline-grid sm:grid-cols-[auto_auto_auto] border border-slate-600 rounded-sm overflow-hidden text-sm">
+        <nav aria-label="Pages du suivi" className="grid grid-cols-2 sm:inline-grid sm:grid-cols-[auto_auto] border border-slate-600 rounded-sm overflow-hidden text-sm">
           {APP_LINKS.map(({ to, label, icon: LinkIcon }) => (
             <NavLink key={to} to={to} end
               className={({ isActive }) =>
-                `inline-flex items-center justify-center gap-1.5 h-10 px-2 sm:px-4 transition-colors ${
+                `inline-flex items-center justify-center gap-1.5 h-10 px-4 transition-colors ${
                   isActive ? ACTIVE_ON_DARK : INACTIVE_ON_DARK
                 }`
               }>
-              <LinkIcon className="hidden min-[400px]:block h-4 w-4 shrink-0" aria-hidden="true" /> {label}
+              <LinkIcon className="h-4 w-4" aria-hidden="true" /> {label}
             </NavLink>
           ))}
         </nav>

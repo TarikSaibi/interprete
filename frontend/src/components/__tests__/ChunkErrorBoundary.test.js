@@ -87,13 +87,6 @@ describe('ChunkErrorBoundary', () => {
     expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
   });
 
-  test('App : la page Fiscal (lazy) est protégée par la boundary, route /calculateur-ca/fiscal', () => {
-    const src = require('fs').readFileSync(require('path').join(__dirname, '../../App.js'), 'utf8');
-    expect(src).toMatch(/lazy\(\(\) => import\("@\/components\/missions\/FiscalPage"\)\)/);
-    expect(src).toMatch(/FISCAL_PATH = "\/calculateur-ca\/fiscal"/);
-    expect(src).toMatch(/<ChunkErrorBoundary>\s*<Suspense fallback=\{<p[^}]*\}>\s*<FiscalPage \/>\s*<ChunkLoaded \/>\s*<\/Suspense>\s*<\/ChunkErrorBoundary>/);
-  });
-
   test('App : la page Statistiques (lazy) est protégée par la boundary', () => {
     const src = require('fs').readFileSync(require('path').join(__dirname, '../../App.js'), 'utf8');
     expect(src).toMatch(/<ChunkErrorBoundary>\s*<Suspense[\s\S]*<StatsPage \/>\s*<ChunkLoaded \/>\s*<\/Suspense>\s*<\/ChunkErrorBoundary>/);
