@@ -401,7 +401,7 @@ describe('suggestions de clients et vue annuelle', () => {
     expect(api.listMissionsForYears).not.toHaveBeenCalled();
     // navigation entre pages du suivi + sélecteur de thème dans l'en-tête
     const nav = $('nav[aria-label="Pages du suivi"]');
-    expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats']);
+    expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats', '/calculateur-ca/fiscal']);
     expect($('[data-testid="theme-toggle"]')).not.toBeNull();
   });
 

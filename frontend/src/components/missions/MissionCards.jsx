@@ -33,7 +33,8 @@ export const MissionBreakdown = ({ mission }) => (
 );
 
 // Ligne mission pour mobile (remplace la ligne de tableau sous md). À placer dans une liste avec divide-y.
-export const MissionCard = ({ mission: m, showUser, expanded, onToggle, onEdit, onDelete }) => (
+// footer (optionnel) : contenu toujours visible sous la ligne (ex. statut de paiement, hors du bouton dépliant)
+export const MissionCard = ({ mission: m, showUser, expanded, onToggle, onEdit, onDelete, footer }) => (
   <article className="bg-white">
     <button type="button" onClick={onToggle} aria-expanded={expanded}
       className="w-full text-left p-3 flex items-start gap-3 active:bg-slate-50">
@@ -49,6 +50,7 @@ export const MissionCard = ({ mission: m, showUser, expanded, onToggle, onEdit, 
       </div>
       <ChevronDown className={`h-5 w-5 mt-0.5 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
     </button>
+    {footer && <div className="px-3 pb-3 -mt-1">{footer}</div>}
     {expanded && (
       <div className="px-3 pb-3 space-y-3">
         <div className="rounded-sm bg-slate-50 p-3 space-y-2">
@@ -141,8 +143,10 @@ export const MobileTotal = ({ label, hours, pages = 0, amount, meals, subtotals 
 );
 
 // Lignes de sous-total par type pour le pied de tableau (≥ md).
-// Colonnes : [vide][libellé × labelSpan][quantité][prestations][repas][CA = prestations + repas][vide ?]
+// Colonnes : [vide][libellé × labelSpan][quantité][prestations][repas][CA = prestations + repas][vide × trailing]
+// trailing : nombre de cellules vides en fin de ligne (true = 1)
 export const SubtotalRows = ({ totals: t, labelSpan, trailing = false, cell = 'px-3 py-2' }) => {
+  const trailingCells = trailing === true ? 1 : Number(trailing) || 0;
   const rows = [];
   if (t.oral.count) rows.push(['oral', 'Sous-total interprétariat', `${t.oral.hours} h`, t.oral.amount, t.oral.meals]);
   if (t.written.count) {
@@ -156,7 +160,7 @@ export const SubtotalRows = ({ totals: t, labelSpan, trailing = false, cell = 'p
       <td className={`${cell} text-right whitespace-nowrap`}>{eur(amount)}</td>
       <td className={`${cell} text-right whitespace-nowrap`}>{meals ? eur(meals) : '—'}</td>
       <td className={`${cell} text-right whitespace-nowrap`}>{eur(amount + meals)}</td>
-      {trailing && <td />}
+      {Array.from({ length: trailingCells }, (_, i) => <td key={i} />)}
     </tr>
   ));
 };

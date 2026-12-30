@@ -8,7 +8,7 @@ const path = require('path');
 const mockCalls = [];
 function mockBuilder() {
   const b = {};
-  ['from', 'select', 'insert', 'update', 'eq', 'single'].forEach((m) => {
+  ['from', 'select', 'insert', 'update', 'eq', 'in', 'is', 'single'].forEach((m) => {
     b[m] = (...args) => {
       mockCalls.push([m, ...args]);
       return b;
@@ -228,5 +228,69 @@ describe('migration 006 : fichier SQL', () => {
   test('en-tête : explication + « tester d\'abord »', () => {
     expect(sql.slice(0, 600)).toMatch(/TESTER D'ABORD/);
     expect(sql).toMatch(/rollback;/);
+  });
+});
+
+describe('migration 007 : marquage « payée » sans toucher aux montants figés', () => {
+  const legacy = {
+    id: 'old', mission_type: 'hourly', mission_date: '2023-05-02', start_time: '09:00:00', end_time: '11:00:00',
+    hours_count: 2, pages_count: null, amount: 100, meal_amount: 0, client: null, notes: null,
+    breakdown: [{ index: 1, rate: 50 }, { index: 2, rate: 40 }], paid_at: null, payment_method: null,
+  };
+  const patched = (row) => ({ ...row, ...lastPayload('update') });
+  test('setMissionPaid / setMissionsPaid / setMissionUnpaid : payload limité à paid_at / payment_method, accepté par 006', async () => {
+    const input = toInput({ mission_type: 'hourly', mission_date: '2026-12-25', start_time: '21:00', end_time: '23:30', meal_amount: 20 });
+    const fresh = await insertedRow(input, compute(input));
+    for (const row of [legacy, fresh]) {
+      await api.setMissionPaid(row.id, { paidAt: '2026-12-30', method: 'virement' });
+      expect(Object.keys(lastPayload('update')).sort()).toEqual(['paid_at', 'payment_method']);
+      const paid = patched(row);
+      expect(guard(row, paid)).toBeNull();
+      await api.setMissionsPaid([row.id], { paidAt: '2026-12-30', method: 'cheque' });
+      expect(guard(row, patched(row))).toBeNull();
+      await api.setMissionUnpaid(row.id);
+      expect(lastPayload('update')).toEqual({ paid_at: null, payment_method: null });
+      expect(guard(paid, patched(paid))).toBeNull();
+    }
+  });
+});
+
+describe('migration 007 : fichier SQL', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '../../../../supabase/migrations/007_payments_fiscal.sql'), 'utf8');
+  const code = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+
+  test('missions : colonnes, contraintes (modes, cohérence, date min), index, droit UPDATE limité', () => {
+    expect(code).toMatch(/add column if not exists paid_at\s+date/i);
+    expect(code).toMatch(/add column if not exists payment_method text/i);
+    expect(code).toMatch(/payment_method in \('virement', 'cheque', 'especes', 'autre'\)/);
+    expect(code).toMatch(/\(paid_at is null\) = \(payment_method is null\)/);
+    expect(code).toMatch(/paid_at >= date '2000-01-01'/);
+    expect(code).toMatch(/create index if not exists missions_user_paid_idx on public\.missions \(user_id, paid_at\)/);
+    expect(code).toMatch(/grant update \(paid_at, payment_method\) on public\.missions to authenticated;/);
+    expect(code).not.toMatch(/grant [^;]* to anon/i);
+  });
+  test('fiscal_settings : RLS + policies propriétaire (select / insert / update), pas de delete, aucun taux par défaut', () => {
+    expect(code).toMatch(/alter table public\.fiscal_settings enable row level security/);
+    expect(code).toMatch(/revoke all on public\.fiscal_settings from anon, authenticated/);
+    expect(code).toMatch(/grant select, insert, update on public\.fiscal_settings to authenticated/);
+    for (const op of ['select', 'insert', 'update']) expect(code).toMatch(new RegExp(`for ${op} to authenticated`));
+    expect(code).not.toMatch(/for delete/);
+    expect(code.match(/\(select auth\.uid\(\)\) = user_id/g).length).toBe(4);
+    expect(code).toMatch(/references auth\.users \(id\) on delete cascade/);
+    expect(code).toMatch(/contribution_rate numeric\(6, 3\),/);
+    expect(code).not.toMatch(/contribution_rate[^,\n]*default/i);
+    expect(code).toMatch(/include_meals\s+boolean not null default true/);
+    expect(code).toMatch(/acre_end >= acre_start/);
+    expect(code).toMatch(/between 0 and 100/);
+    expect(code).not.toMatch(/security definer/i);
+  });
+  test('idempotente, transaction, tests annulés par rollback, retour arrière documenté', () => {
+    expect(code).toMatch(/^begin;/m);
+    expect(code).toMatch(/^commit;/m);
+    expect(code.match(/drop constraint if exists/g).length).toBe(code.match(/add constraint/g).length);
+    expect(code.match(/drop policy if exists/g).length).toBe(code.match(/create policy/g).length);
+    expect(code).toMatch(/create table if not exists public\.fiscal_settings/);
+    expect(sql).toMatch(/Tests après migration[\s\S]*set local role authenticated[\s\S]*--   rollback;/);
+    expect(sql).toMatch(/Retour arrière/);
   });
 });

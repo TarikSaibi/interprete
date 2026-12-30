@@ -23,6 +23,9 @@ import { authLinkType } from "@/lib/supabase";
 // Statistiques (recharts) chargées à la demande : n'alourdissent ni la vitrine ni le calculateur
 const StatsPage = lazy(() => import("@/components/missions/StatsPage"));
 const STATS_PATH = "/calculateur-ca/stats";
+// Suivi fiscal (CA encaissé, livre des recettes, encours) : également chargé à la demande
+const FiscalPage = lazy(() => import("@/components/missions/FiscalPage"));
+const FISCAL_PATH = "/calculateur-ca/fiscal";
 
 const SET_PASSWORD_PATH = "/definir-mot-de-passe";
 
@@ -83,6 +86,17 @@ function App() {
               <ChunkErrorBoundary>
                 <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-slate-500">Chargement des statistiques…</p>}>
                   <StatsPage />
+                  <ChunkLoaded />
+                </Suspense>
+              </ChunkErrorBoundary>
+            }
+          />
+          <Route
+            path={FISCAL_PATH}
+            element={
+              <ChunkErrorBoundary>
+                <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-slate-500">Chargement du suivi fiscal…</p>}>
+                  <FiscalPage />
                   <ChunkLoaded />
                 </Suspense>
               </ChunkErrorBoundary>

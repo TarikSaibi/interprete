@@ -40,7 +40,7 @@ describe('règles du service worker', () => {
   });
 
   test('navigation vers une route de l\'appli -> index.html (y compris /calculateur-ca/stats)', () => {
-    for (const p of ['/', '/calculateur-ca', '/calculateur-ca/stats', '/admin', '/definir-mot-de-passe', '/mentions-legales?x=1']) {
+    for (const p of ['/', '/calculateur-ca', '/calculateur-ca/stats', '/calculateur-ca/fiscal', '/admin', '/definir-mot-de-passe', '/mentions-legales?x=1']) {
       expect(isAppNavigation({ url: `${ORIGIN}${p}`, mode: 'navigate' }, ORIGIN)).toBe(true);
     }
   });

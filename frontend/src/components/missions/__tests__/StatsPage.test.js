@@ -58,6 +58,7 @@ let container;
 let root;
 beforeEach(() => {
   jest.useFakeTimers({ now: new Date(2026, 11, 24, 12, 0), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  jest.setSystemTime(new Date(2026, 11, 24, 12, 0)); // Jest 27 ignore l'option « now » : horloge fixée explicitement
   mockAuth.session = null;
   api.listMissionsForPeriod.mockResolvedValue(DATA);
   api.listMissionsForYears.mockResolvedValue([]);
@@ -178,7 +179,7 @@ test('navigation vers le calculateur (cibles ≥ 40 px)', async () => {
   await render();
   const nav = $('nav[aria-label="Pages du suivi"]');
   const links = [...nav.querySelectorAll('a')];
-  expect(links.map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats']);
+  expect(links.map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats', '/calculateur-ca/fiscal']);
   links.forEach((a) => expect(a.className).toMatch(/\bh-10\b/));
   expect($$('a').some((a) => a.getAttribute('href') === '/calculateur-ca' && a.textContent.includes('Retour au calculateur'))).toBe(true);
 });

@@ -1,0 +1,30 @@
+/*
+ * Page Fiscal : impression / « Enregistrer en PDF » (window.print) du CA à déclarer et du livre des recettes.
+ * Toujours en clair (noir sur blanc), même si le mode sombre est actif à l'écran ; le reste de la page
+ * (en-tête, encours, réglages, boutons) est masqué. Le tableau remplace la liste mobile quelle que soit la largeur.
+ */
+.fiscal-print-only { display: none; }
+
+@media print {
+  @page { margin: 12mm; }
+  html, html.dark { color-scheme: light; }
+  html.dark body, body { background: #fff !important; color: #000 !important; }
+
+  .fiscal-no-print,
+  .fiscal-screen-only { display: none !important; }
+  .fiscal-print-only { display: block !important; }
+  .fiscal-print-block { display: block !important; overflow: visible !important; }
+
+  .fiscal-print,
+  .fiscal-print * {
+    background: transparent !important;
+    color: #000 !important;
+    border-color: #999 !important;
+    box-shadow: none !important;
+  }
+  .fiscal-print a { text-decoration: none !important; }
+  .fiscal-print table { width: 100%; font-size: 10pt; }
+  .fiscal-print thead { display: table-header-group; }
+  .fiscal-print tr { break-inside: avoid; page-break-inside: avoid; }
+  .fiscal-print section { break-inside: auto; }
+}

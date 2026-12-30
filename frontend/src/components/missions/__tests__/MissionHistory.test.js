@@ -7,6 +7,8 @@ jest.mock('@/lib/missionsApi', () => ({
   ...jest.requireActual('@/lib/missionsApi'),
   listMissionsForMonth: jest.fn(),
   deleteMission: jest.fn(),
+  setMissionPaid: jest.fn(),
+  setMissionUnpaid: jest.fn(),
 }));
 jest.mock('@/lib/format', () => ({
   ...jest.requireActual('@/lib/format'),
@@ -81,7 +83,7 @@ test('charge le mois demandé et affiche les totaux mixtes heures + pages', asyn
 test('tableau : badges Oral / Écrit, colonne Quantité, horaires 24 h, « — » sans repas', async () => {
   await renderHistory();
   const headers = [...table().querySelectorAll('th')].map((th) => th.textContent);
-  expect(headers).toEqual(['', 'Date', 'Type / horaires', 'Client / lieu', 'Quantité', 'Prestations', 'Repas', 'CA', '']);
+  expect(headers).toEqual(['', 'Date', 'Type / horaires', 'Client / lieu', 'Quantité', 'Prestations', 'Repas', 'CA', 'Paiement', '']);
   const rows = [...table().querySelectorAll('tbody tr')].map((r) => text(r));
   expect(rows[0]).toContain('Oral');
   expect(rows[0]).toContain('21:00 → 01:00');
@@ -206,5 +208,87 @@ describe('modification', () => {
     expect(table().querySelectorAll('tbody tr')[1].className).toContain('bg-amber-50');
     await act(async () => container.querySelector('[aria-label="Supprimer la mission du 20/11/2026"]').click());
     expect(onDeleted).toHaveBeenCalledWith(PAGES);
+  });
+});
+
+describe('encaissement (badge « Payée le » / « Non payée » + interrupteur)', () => {
+  const PAID = { ...HOURLY, id: 'h2', mission_date: '2026-11-14', paid_at: '2026-12-15', payment_method: 'virement' };
+  const setter = (el, value) => {
+    const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+    act(() => {
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+      el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    });
+  };
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 30, 12, 0));
+    api.listMissionsForMonth.mockResolvedValue([HOURLY, PAID]);
+    api.setMissionPaid.mockImplementation(async (id, { paidAt, method }) => ({ id, paid_at: paidAt, payment_method: method }));
+    api.setMissionUnpaid.mockImplementation(async (id) => ({ id, paid_at: null, payment_method: null }));
+  });
+  afterEach(() => jest.useRealTimers());
+  const switches = (scope) => [...scope.querySelectorAll('[role="switch"]')];
+
+  test('tableau et cartes : badges et interrupteurs (cibles 40 px)', async () => {
+    await renderHistory();
+    const rows = [...table().querySelectorAll('tbody tr')];
+    expect(text(rows[0])).toContain('Non payée');
+    expect(text(rows[1])).toContain('Payée le 15/12/2026');
+    expect(switches(table()).map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    switches(table()).forEach((b) => expect(b.className).toMatch(/\bh-10\b/));
+    expect(text(mobile())).toContain('Non payée');
+    expect(text(mobile())).toContain('Payée le 15/12/2026');
+    expect(switches(mobile())).toHaveLength(2);
+  });
+
+  test('activation : formulaire date (aujourd\'hui) + mode (virement), enregistrement sans toucher aux montants', async () => {
+    await renderHistory();
+    act(() => switches(table())[0].click());
+    const form = table().querySelector('[data-testid="payment-form"]');
+    expect(form).not.toBeNull();
+    expect(form.querySelector('input[type="text"]').value).toBe('30/12/2026');
+    expect(form.querySelector('input[type="text"]').className).toMatch(/text-base sm:text-sm/);
+    expect(form.querySelector('select').value).toBe('virement');
+    setter(form.querySelector('input[type="text"]'), '28122026');
+    setter(form.querySelector('select'), 'especes');
+    act(() => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer').click());
+    await flush();
+    expect(api.setMissionPaid).toHaveBeenCalledWith('h1', { paidAt: '2026-12-28', method: 'especes' });
+    expect(table().querySelector('[data-testid="payment-form"]')).toBeNull();
+    expect(text(table().querySelectorAll('tbody tr')[0])).toContain('Payée le 28/12/2026');
+    expect(text(table().querySelectorAll('tbody tr')[0])).toContain('270,80 €'); // montant inchangé
+  });
+
+  test('activation puis Annuler : aucune requête', async () => {
+    await renderHistory();
+    act(() => switches(mobile())[0].click());
+    const form = mobile().querySelector('[data-testid="payment-form"]');
+    expect(form).not.toBeNull();
+    act(() => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Annuler').click());
+    expect(mobile().querySelector('[data-testid="payment-form"]')).toBeNull();
+    expect(api.setMissionPaid).not.toHaveBeenCalled();
+  });
+
+  test('désactivation : confirmation, puis « Non payée »', async () => {
+    await renderHistory();
+    confirmSpy.mockReturnValueOnce(false);
+    act(() => switches(table())[1].click());
+    await flush();
+    expect(api.setMissionUnpaid).not.toHaveBeenCalled();
+    act(() => switches(table())[1].click());
+    await flush();
+    expect(confirmSpy.mock.calls[1][0]).toMatch(/non payée.*15\/12\/2026/);
+    expect(api.setMissionUnpaid).toHaveBeenCalledWith('h2');
+    expect(text(table().querySelectorAll('tbody tr')[1])).toContain('Non payée');
+  });
+
+  test('erreur serveur : message en français', async () => {
+    api.setMissionPaid.mockRejectedValue(new Error('permission denied for table missions'));
+    await renderHistory();
+    act(() => switches(table())[0].click());
+    act(() => [...table().querySelectorAll('[data-testid="payment-form"] button')].find((b) => b.textContent === 'Enregistrer').click());
+    await flush();
+    expect(text()).toContain('Enregistrement du paiement impossible : Action non autorisée pour ce compte.');
   });
 });
