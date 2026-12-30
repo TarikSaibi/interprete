@@ -238,16 +238,14 @@ describe('migration 007 : marquage « payée » sans toucher aux montants figés
     breakdown: [{ index: 1, rate: 50 }, { index: 2, rate: 40 }], paid_at: null, payment_method: null,
   };
   const patched = (row) => ({ ...row, ...lastPayload('update') });
-  test('setMissionPaid / setMissionsPaid / setMissionUnpaid : payload limité à paid_at / payment_method, accepté par 006', async () => {
+  test('setMissionPaid / setMissionUnpaid : payload limité à paid_at / payment_method, accepté par 006', async () => {
     const input = toInput({ mission_type: 'hourly', mission_date: '2026-12-25', start_time: '21:00', end_time: '23:30', meal_amount: 20 });
     const fresh = await insertedRow(input, compute(input));
     for (const row of [legacy, fresh]) {
-      await api.setMissionPaid(row.id, { paidAt: '2026-12-30', method: 'virement' });
+      await api.setMissionPaid(row.id, '2026-12-30');
       expect(Object.keys(lastPayload('update')).sort()).toEqual(['paid_at', 'payment_method']);
       const paid = patched(row);
       expect(guard(row, paid)).toBeNull();
-      await api.setMissionsPaid([row.id], { paidAt: '2026-12-30', method: 'cheque' });
-      expect(guard(row, patched(row))).toBeNull();
       await api.setMissionUnpaid(row.id);
       expect(lastPayload('update')).toEqual({ paid_at: null, payment_method: null });
       expect(guard(paid, patched(paid))).toBeNull();

@@ -211,30 +211,26 @@ describe('modification', () => {
   });
 });
 
-describe('encaissement (badge « Payée le » / « Non payée » + interrupteur)', () => {
+describe('paiement (badge « Payée » / « Non payée » + interrupteur + filtre)', () => {
   const PAID = { ...HOURLY, id: 'h2', mission_date: '2026-11-14', paid_at: '2026-12-15', payment_method: 'virement' };
-  const setter = (el, value) => {
-    const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
-    act(() => {
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
-      el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
-    });
-  };
   beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date(2026, 11, 30, 12, 0));
     api.listMissionsForMonth.mockResolvedValue([HOURLY, PAID]);
-    api.setMissionPaid.mockImplementation(async (id, { paidAt, method }) => ({ id, paid_at: paidAt, payment_method: method }));
+    api.setMissionPaid.mockImplementation(async (id, paidAt) => ({ id, paid_at: paidAt, payment_method: 'virement' }));
     api.setMissionUnpaid.mockImplementation(async (id) => ({ id, paid_at: null, payment_method: null }));
   });
   afterEach(() => jest.useRealTimers());
   const switches = (scope) => [...scope.querySelectorAll('[role="switch"]')];
+  const filterBtn = (label) => [...container.querySelectorAll('[role="radiogroup"][aria-label="Filtrer par paiement"] button')]
+    .find((b) => b.textContent === label);
 
-  test('tableau et cartes : badges et interrupteurs (cibles 40 px)', async () => {
+  test('tableau et cartes : badges, date discrète et interrupteurs (cibles 40 px)', async () => {
     await renderHistory();
     const rows = [...table().querySelectorAll('tbody tr')];
     expect(text(rows[0])).toContain('Non payée');
-    expect(text(rows[1])).toContain('Payée le 15/12/2026');
+    expect(text(rows[1])).toContain('Payée');
+    expect(rows[1].querySelector('[data-testid="paid-at"]').textContent).toBe('Payée le 15/12/2026');
     expect(switches(table()).map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true']);
     switches(table()).forEach((b) => expect(b.className).toMatch(/\bh-10\b/));
     expect(text(mobile())).toContain('Non payée');
@@ -242,32 +238,16 @@ describe('encaissement (badge « Payée le » / « Non payée » + interrupteur)
     expect(switches(mobile())).toHaveLength(2);
   });
 
-  test('activation : formulaire date (aujourd\'hui) + mode (virement), enregistrement sans toucher aux montants', async () => {
+  test('activation : payée aujourd\'hui, sans formulaire ni confirmation, montants intacts', async () => {
     await renderHistory();
-    act(() => switches(table())[0].click());
-    const form = table().querySelector('[data-testid="payment-form"]');
-    expect(form).not.toBeNull();
-    expect(form.querySelector('input[type="text"]').value).toBe('30/12/2026');
-    expect(form.querySelector('input[type="text"]').className).toMatch(/text-base sm:text-sm/);
-    expect(form.querySelector('select').value).toBe('virement');
-    setter(form.querySelector('input[type="text"]'), '28122026');
-    setter(form.querySelector('select'), 'especes');
-    act(() => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer').click());
-    await flush();
-    expect(api.setMissionPaid).toHaveBeenCalledWith('h1', { paidAt: '2026-12-28', method: 'especes' });
-    expect(table().querySelector('[data-testid="payment-form"]')).toBeNull();
-    expect(text(table().querySelectorAll('tbody tr')[0])).toContain('Payée le 28/12/2026');
-    expect(text(table().querySelectorAll('tbody tr')[0])).toContain('270,80 €'); // montant inchangé
-  });
-
-  test('activation puis Annuler : aucune requête', async () => {
-    await renderHistory();
-    act(() => switches(mobile())[0].click());
-    const form = mobile().querySelector('[data-testid="payment-form"]');
-    expect(form).not.toBeNull();
-    act(() => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Annuler').click());
-    expect(mobile().querySelector('[data-testid="payment-form"]')).toBeNull();
-    expect(api.setMissionPaid).not.toHaveBeenCalled();
+    await act(async () => switches(mobile())[0].click());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('form')).toBeNull();
+    expect(api.setMissionPaid).toHaveBeenCalledWith('h1', '2026-12-30');
+    const row = table().querySelectorAll('tbody tr')[0];
+    expect(row.querySelector('[data-testid="paid-at"]').textContent).toBe('Payée le 30/12/2026');
+    expect(text(row)).toContain('270,80 €'); // montant inchangé
+    expect(switches(table())[0].getAttribute('aria-checked')).toBe('true');
   });
 
   test('désactivation : confirmation, puis « Non payée »', async () => {
@@ -283,12 +263,32 @@ describe('encaissement (badge « Payée le » / « Non payée » + interrupteur)
     expect(text(table().querySelectorAll('tbody tr')[1])).toContain('Non payée');
   });
 
+  test('filtre Toutes / Payées / Non payées (cibles 40 px), totaux du mois inchangés', async () => {
+    await renderHistory();
+    const ca = () => text(table().querySelector('tfoot'));
+    const before = ca();
+    expect(['Toutes', 'Payées', 'Non payées'].map((l) => filterBtn(l).getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    filterBtn('Toutes').parentElement.querySelectorAll('button').forEach((b) => expect(b.className).toMatch(/\bh-10\b/));
+    act(() => filterBtn('Payées').click());
+    expect(table().querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(switches(mobile())).toHaveLength(1);
+    expect(text(table().querySelector('tbody'))).toContain('Payée le 15/12/2026');
+    act(() => filterBtn('Non payées').click());
+    expect(text(table().querySelector('tbody'))).toContain('Non payée');
+    expect(table().querySelector('[data-testid="paid-at"]')).toBeNull();
+    expect(ca()).toBe(before);
+    // Plus aucune mission non payée -> message dédié
+    await act(async () => switches(table())[0].click());
+    expect(text(table())).toContain('Aucune mission non payée ce mois-ci.');
+    act(() => filterBtn('Toutes').click());
+    expect(table().querySelectorAll('[role="switch"]')).toHaveLength(2);
+  });
+
   test('erreur serveur : message en français', async () => {
     api.setMissionPaid.mockRejectedValue(new Error('permission denied for table missions'));
     await renderHistory();
-    act(() => switches(table())[0].click());
-    act(() => [...table().querySelectorAll('[data-testid="payment-form"] button')].find((b) => b.textContent === 'Enregistrer').click());
-    await flush();
+    await act(async () => switches(table())[0].click());
     expect(text()).toContain('Enregistrement du paiement impossible : Action non autorisée pour ce compte.');
+    expect(switches(table())[0].getAttribute('aria-checked')).toBe('false');
   });
 });

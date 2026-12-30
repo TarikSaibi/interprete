@@ -1,6 +1,6 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronDown, Download, Pencil, Trash2 } from 'lucide-react';
-import { listMissionsForMonth, deleteMission, shiftMonth, setMissionPaid, setMissionUnpaid } from '@/lib/missionsApi';
+import { listMissionsForMonth, deleteMission, shiftMonth, setMissionPaid, setMissionUnpaid, isPaid } from '@/lib/missionsApi';
 import {
   eur, hhmm, formatDate, isoToFr, monthLabel, meal, missionTotal, csvNum, downloadCsv, isPages, missionQty, plural,
   typeTotals, sortByDate, csvTotalRows,
@@ -8,8 +8,8 @@ import {
 import {
   MissionCard, MissionBreakdown, MobileTotal, TypeBadge, TypeSubtotals, SubtotalRows, missionWhen,
 } from '@/components/missions/MissionCards';
-import { PaidSwitch, PaymentBadge, PaymentForm } from '@/components/missions/PaymentControls';
-import { isPaid } from '@/lib/fiscal';
+import { PaidSwitch, PaymentBadge, PaymentFilter, filterByPayment } from '@/components/missions/PaymentControls';
+import { todayIso } from '@/components/missions/FrInputs';
 import { frError } from '@/lib/errors';
 
 function exportCsv(month, missions) {
@@ -60,51 +60,33 @@ export const MissionHistory = ({ month, onMonthChange, refreshToken, onEdit, edi
     }
   };
 
-  // Encaissement : seules paid_at / payment_method changent (montants figés intacts)
-  const [payingId, setPayingId] = useState(null);
-  const [payBusy, setPayBusy] = useState(false);
+  // Paiement : seules paid_at / payment_method changent (montants figés intacts). Activer = payée aujourd'hui
+  // par virement, sans formulaire ; désactiver = après confirmation.
+  const [payBusy, setPayBusy] = useState(null); // id de la mission en cours d'enregistrement
+  const [payFilter, setPayFilter] = useState('all');
   const merge = (id, patch) => setMissions((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
   const onTogglePaid = async (m) => {
     setError('');
-    if (!isPaid(m)) {
-      setPayingId(payingId === m.id ? null : m.id);
-      return;
-    }
-    if (!window.confirm(`Marquer la mission du ${isoToFr(m.mission_date)} comme non payée ? La date d'encaissement (${isoToFr(m.paid_at)}) sera effacée.`)) return;
-    setPayBusy(true);
+    const paid = isPaid(m);
+    if (paid && !window.confirm(`Marquer la mission du ${isoToFr(m.mission_date)} comme non payée ? La date de paiement (${isoToFr(m.paid_at)}) sera effacée.`)) return;
+    setPayBusy(m.id);
     try {
-      merge(m.id, await setMissionUnpaid(m.id));
-    } catch (e) {
-      setError(`Modification impossible : ${frError(e)}`);
-    } finally {
-      setPayBusy(false);
-    }
-  };
-
-  const onSubmitPaid = async (m, payment) => {
-    setPayBusy(true);
-    setError('');
-    try {
-      merge(m.id, await setMissionPaid(m.id, payment));
-      setPayingId(null);
+      merge(m.id, paid ? await setMissionUnpaid(m.id) : await setMissionPaid(m.id, todayIso()));
     } catch (e) {
       setError(`Enregistrement du paiement impossible : ${frError(e)}`);
     } finally {
-      setPayBusy(false);
+      setPayBusy(null);
     }
   };
 
-  const paymentControls = (m) => (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <PaymentBadge mission={m} />
-      <PaidSwitch checked={isPaid(m) || payingId === m.id} disabled={payBusy} onToggle={() => onTogglePaid(m)}
-        label={`Mission du ${isoToFr(m.mission_date)} payée`} />
-    </div>
+  const paidSwitch = (m) => (
+    <PaidSwitch checked={isPaid(m)} disabled={payBusy !== null} onToggle={() => onTogglePaid(m)}
+      label={`Mission du ${isoToFr(m.mission_date)} payée`} />
   );
-  const paymentForm = (m, where) => (
-    <PaymentForm mission={m} idPrefix={`pay-${where}-${m.id}`} busy={payBusy} onSubmit={(p) => onSubmitPaid(m, p)} onCancel={() => setPayingId(null)} />
-  );
+  const visible = useMemo(() => filterByPayment(missions, payFilter), [missions, payFilter]);
+  const emptyLabel = payFilter === 'paid' ? 'Aucune mission payée ce mois-ci.'
+    : payFilter === 'unpaid' ? 'Aucune mission non payée ce mois-ci.' : 'Aucune mission ce mois-ci.';
 
   const navBtn = 'h-10 w-10 inline-flex items-center justify-center border border-slate-300 rounded-sm hover:bg-slate-50';
   const toggle = (id) => setExpanded(expanded === id ? null : id);
@@ -156,16 +138,18 @@ export const MissionHistory = ({ month, onMonthChange, refreshToken, onEdit, edi
         <TypeSubtotals totals={totals} className="border border-slate-200 rounded-sm p-3 text-[#0A192F]" />
       )}
 
+      {!loading && missions.length > 0 && <PaymentFilter value={payFilter} onChange={setPayFilter} />}
+
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
       {/* Mobile : cartes */}
       <div className="md:hidden border border-slate-200 rounded-sm divide-y divide-slate-200 overflow-hidden">
         {loading && <p role="status" className="py-6 text-center text-slate-500">Chargement…</p>}
-        {!loading && !missions.length && <p className="py-6 text-center text-slate-500">Aucune mission ce mois-ci.</p>}
-        {!loading && missions.map((m) => (
+        {!loading && !visible.length && <p className="py-6 text-center text-slate-500">{emptyLabel}</p>}
+        {!loading && visible.map((m) => (
           <MissionCard key={m.id} mission={m} expanded={expanded === m.id}
             onToggle={() => toggle(m.id)} onEdit={onEdit ? () => onEdit(m) : undefined} onDelete={() => onDelete(m)}
-            footer={<div className="space-y-2">{paymentControls(m)}{payingId === m.id && !isPaid(m) && paymentForm(m, 'carte')}</div>} />
+            footer={<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><PaymentBadge mission={m} />{paidSwitch(m)}</div>} />
         ))}
         {!loading && missions.length > 0 && (
           <MobileTotal label={monthLabel(month)} hours={totals.hours} pages={totals.pages} amount={totals.amount} meals={totals.meals} subtotals={totals} />
@@ -193,10 +177,10 @@ export const MissionHistory = ({ month, onMonthChange, refreshToken, onEdit, edi
             {loading && (
               <tr><td colSpan={10} className="px-4 py-6 text-center text-slate-500">Chargement…</td></tr>
             )}
-            {!loading && !missions.length && (
-              <tr><td colSpan={10} className="px-4 py-6 text-center text-slate-500">Aucune mission ce mois-ci.</td></tr>
+            {!loading && !visible.length && (
+              <tr><td colSpan={10} className="px-4 py-6 text-center text-slate-500">{emptyLabel}</td></tr>
             )}
-            {!loading && missions.map((m) => (
+            {!loading && visible.map((m) => (
               <Fragment key={m.id}>
                 <tr className={`border-t border-slate-200 ${editingId === m.id ? 'bg-amber-50' : ''}`}>
                   <td className="pl-2">
@@ -215,8 +199,7 @@ export const MissionHistory = ({ month, onMonthChange, refreshToken, onEdit, edi
                   <td className="px-2 py-1">
                     <div className="flex flex-col items-start">
                       <PaymentBadge mission={m} />
-                      <PaidSwitch checked={isPaid(m) || payingId === m.id} disabled={payBusy} onToggle={() => onTogglePaid(m)}
-                        label={`Mission du ${isoToFr(m.mission_date)} payée`} />
+                      {paidSwitch(m)}
                     </div>
                   </td>
                   <td className="pr-2 text-right whitespace-nowrap">
@@ -228,12 +211,6 @@ export const MissionHistory = ({ month, onMonthChange, refreshToken, onEdit, edi
                       className="h-10 w-10 inline-flex items-center justify-center text-slate-500 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                   </td>
                 </tr>
-                {payingId === m.id && !isPaid(m) && (
-                  <tr>
-                    <td />
-                    <td colSpan={9} className="px-3 py-3">{paymentForm(m, 'tableau')}</td>
-                  </tr>
-                )}
                 {expanded === m.id && (
                   <tr className="bg-slate-50/60">
                     <td />

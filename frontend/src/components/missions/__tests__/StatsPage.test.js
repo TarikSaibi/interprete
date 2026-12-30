@@ -179,7 +179,7 @@ test('navigation vers le calculateur (cibles ≥ 40 px)', async () => {
   await render();
   const nav = $('nav[aria-label="Pages du suivi"]');
   const links = [...nav.querySelectorAll('a')];
-  expect(links.map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats', '/calculateur-ca/fiscal']);
+  expect(links.map((a) => a.getAttribute('href'))).toEqual(['/calculateur-ca', '/calculateur-ca/stats']);
   links.forEach((a) => expect(a.className).toMatch(/\bh-10\b/));
   expect($$('a').some((a) => a.getAttribute('href') === '/calculateur-ca' && a.textContent.includes('Retour au calculateur'))).toBe(true);
 });

@@ -1,6 +1,5 @@
 import { supabase } from '@/lib/supabase';
 import { hhmm, meal } from '@/lib/format';
-import { filterMissions, isPaymentMethod, isValidPaidAt, normalizeSettings } from '@/lib/fiscal';
 
 // month: 'YYYY-MM' -> bornes [premier jour, premier jour du mois suivant[
 export function monthBounds(month) {
@@ -161,44 +160,32 @@ export async function listRecentClients(userId) {
   return data || [];
 }
 
-// ---- Encaissements (migration 007) ----
+// ---- Paiement (migration 007) : simple interrupteur payée / non payée ----
 // Seules paid_at / payment_method sont envoyées : amount / breakdown / meal_amount ne sont JAMAIS modifiés
 // (le trigger missions_guard_amounts de 006 laisse passer ces mises à jour sans contrôle).
+// Chorus Pro paie par virement : mode fixé à 'virement' (la contrainte de 007 exige date ET mode).
 export const PAYMENT_COLUMNS = 'id, paid_at, payment_method';
-export const FISCAL_COLUMNS =
-  'id, mission_date, mission_type, start_time, end_time, hours_count, pages_count, amount, meal_amount, client, paid_at, payment_method';
+export const PAYMENT_METHOD = 'virement';
+export const isPaid = (m) => Boolean(m?.paid_at);
 
-function paymentPatch({ paidAt, method } = {}) {
-  if (!isValidPaidAt(paidAt)) throw new Error("Date d'encaissement invalide (jj/mm/aaaa, à partir de 2000).");
-  if (!isPaymentMethod(method)) throw new Error('Mode de paiement invalide.');
-  return { paid_at: paidAt, payment_method: method };
+// Date ISO réelle, >= 2000-01-01 (contrainte missions_paid_at_min)
+export function isValidPaidAt(iso) {
+  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < '2000-01-01') return false;
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
-export async function setMissionPaid(id, payment) {
-  const patch = paymentPatch(payment); // validé AVANT toute requête
+export async function setMissionPaid(id, paidAt) {
+  if (!isValidPaidAt(paidAt)) throw new Error('Date de paiement invalide.'); // validé AVANT toute requête
   const { data, error } = await supabase
     .from('missions')
-    .update(patch)
+    .update({ paid_at: paidAt, payment_method: PAYMENT_METHOD })
     .eq('id', id)
     .select(PAYMENT_COLUMNS)
     .single();
   if (error) throw error;
   return data;
-}
-
-// Lot (virement Chorus Pro regroupant plusieurs missions) : une seule requête. Seules les missions encore
-// non payées sont modifiées (une date d'encaissement déjà saisie n'est jamais écrasée) ; renvoie les lignes modifiées.
-export async function setMissionsPaid(ids, payment) {
-  const patch = paymentPatch(payment);
-  if (!ids?.length) return [];
-  const { data, error } = await supabase
-    .from('missions')
-    .update(patch)
-    .in('id', ids)
-    .is('paid_at', null)
-    .select(PAYMENT_COLUMNS);
-  if (error) throw error;
-  return data || [];
 }
 
 export async function setMissionUnpaid(id) {
@@ -210,51 +197,6 @@ export async function setMissionUnpaid(id) {
     .single();
   if (error) throw error;
   return data;
-}
-
-// Missions non payées (toutes périodes par défaut). Filtres optionnels : date de mission dans [from, to]
-// (inclus, ISO), client (contient, sans casse ni accents — appliqué après lecture).
-export async function listUnpaidMissions(userId, { from, to, client } = {}) {
-  const rows = await fetchAllPages(() => {
-    let q = supabase.from('missions').select(FISCAL_COLUMNS).eq('user_id', userId).is('paid_at', null);
-    if (from) q = q.gte('mission_date', from);
-    if (to) q = q.lte('mission_date', to);
-    return q.order('mission_date', { ascending: true }).order('id', { ascending: true });
-  });
-  return client ? filterMissions(rows, { client }) : rows;
-}
-
-// Missions ENCAISSÉES dans [from, to[ (date d'encaissement, ISO), triées par date d'encaissement
-export function listPaidMissionsForPeriod(userId, from, to) {
-  return fetchAllPages(() =>
-    supabase
-      .from('missions')
-      .select(FISCAL_COLUMNS)
-      .eq('user_id', userId)
-      .gte('paid_at', from)
-      .lt('paid_at', to)
-      .order('paid_at', { ascending: true })
-      .order('mission_date', { ascending: true })
-      .order('id', { ascending: true })
-  );
-}
-
-// ---- Réglages fiscaux (table fiscal_settings, 1 ligne par utilisateur, RLS propriétaire) ----
-export async function getFiscalSettings(userId) {
-  const { data, error } = await supabase.from('fiscal_settings').select('*').eq('user_id', userId).maybeSingle();
-  if (error) throw error;
-  return normalizeSettings(data);
-}
-
-export async function saveFiscalSettings(userId, settings) {
-  const s = normalizeSettings(settings);
-  const { data, error } = await supabase
-    .from('fiscal_settings')
-    .upsert({ user_id: userId, ...s }, { onConflict: 'user_id' })
-    .select()
-    .single();
-  if (error) throw error;
-  return normalizeSettings(data);
 }
 
 export async function deleteMission(id) {

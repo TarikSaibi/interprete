@@ -1,17 +1,16 @@
-import React, { useState } from 'react';
-import { DateInputFr, DatePickerButton, todayIso } from '@/components/missions/FrInputs';
+import React from 'react';
 import { isoToFr } from '@/lib/format';
-import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHODS, isPaid, isValidPaidAt, paymentLabel } from '@/lib/fiscal';
+import { isPaid } from '@/lib/missionsApi';
 
-export const fieldClass =
-  'flex h-11 sm:h-10 w-full rounded-sm border border-slate-300 bg-white px-3 py-1 text-base sm:text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#1E3A8A]';
-
-// « Payée le jj/mm/aaaa » (vert) / « Non payée » (ambre)
+// Badge « Payée » (vert) / « Non payée » (ambre) + « Payée le jj/mm/aaaa » en discret sous le badge
 export const PaymentBadge = ({ mission, className = '' }) =>
   isPaid(mission) ? (
-    <span data-testid="payment-badge" title={`Mode : ${paymentLabel(mission.payment_method)}`}
-      className={`inline-block px-1.5 py-0.5 rounded-sm border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold whitespace-nowrap ${className}`}>
-      Payée le {isoToFr(mission.paid_at)}
+    <span className={`inline-flex flex-col items-start ${className}`}>
+      <span data-testid="payment-badge"
+        className="inline-block px-1.5 py-0.5 rounded-sm border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold whitespace-nowrap">
+        Payée
+      </span>
+      <span data-testid="paid-at" className="text-xs text-slate-500 whitespace-nowrap">Payée le {isoToFr(mission.paid_at)}</span>
     </span>
   ) : (
     <span data-testid="payment-badge"
@@ -32,50 +31,24 @@ export const PaidSwitch = ({ checked, onToggle, disabled, label }) => (
   </button>
 );
 
-// Date d'encaissement (jj/mm/aaaa + calendrier) et mode de paiement, partagés par le formulaire unitaire et le lot
-export const PaymentFields = ({ idPrefix, paidAt, method, onPaidAt, onMethod }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-    <div className="space-y-1.5">
-      <label htmlFor={`${idPrefix}-date`} className="text-sm font-semibold text-[#0A192F]">Date d'encaissement</label>
-      <div className="flex gap-2">
-        <DateInputFr id={`${idPrefix}-date`} value={paidAt} onChange={onPaidAt} className={fieldClass} />
-        <DatePickerButton value={paidAt} onChange={onPaidAt} label="Choisir la date d'encaissement" />
-      </div>
-    </div>
-    <div className="space-y-1.5">
-      <label htmlFor={`${idPrefix}-method`} className="text-sm font-semibold text-[#0A192F]">Mode de paiement</label>
-      <select id={`${idPrefix}-method`} value={method} onChange={(e) => onMethod(e.target.value)} className={fieldClass}>
-        {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select>
-    </div>
+// Filtre de l'historique : Toutes / Payées / Non payées
+export const PAYMENT_FILTERS = [
+  { id: 'all', label: 'Toutes' },
+  { id: 'paid', label: 'Payées' },
+  { id: 'unpaid', label: 'Non payées' },
+];
+export const filterByPayment = (missions, filter) =>
+  filter === 'paid' ? missions.filter(isPaid) : filter === 'unpaid' ? missions.filter((m) => !isPaid(m)) : missions;
+
+export const PaymentFilter = ({ value, onChange }) => (
+  <div role="radiogroup" aria-label="Filtrer par paiement"
+    className="grid grid-cols-3 sm:inline-grid sm:grid-cols-[auto_auto_auto] border border-slate-300 rounded-sm overflow-hidden text-sm">
+    {PAYMENT_FILTERS.map((f) => (
+      <button key={f.id} type="button" role="radio" aria-checked={value === f.id} onClick={() => onChange(f.id)}
+        className={`h-10 px-3 font-semibold transition-colors ${
+          value === f.id ? 'bg-[#1E3A8A] text-white' : 'bg-white text-[#0A192F] hover:bg-slate-50'}`}>
+        {f.label}
+      </button>
+    ))}
   </div>
 );
-
-// Petit formulaire affiché à l'activation de « Payée » : date (aujourd'hui par défaut) + mode (virement par défaut).
-// idPrefix : unique dans la page (la liste mobile et le tableau coexistent dans le DOM).
-export const PaymentForm = ({ mission, onSubmit, onCancel, busy, idPrefix = `pay-${mission.id}` }) => {
-  const [paidAt, setPaidAt] = useState(todayIso);
-  const [method, setMethod] = useState(DEFAULT_PAYMENT_METHOD);
-  const valid = isValidPaidAt(paidAt);
-  return (
-    <form data-testid="payment-form" aria-label={`Encaissement de la mission du ${isoToFr(mission.mission_date)}`}
-      className="rounded-sm border border-slate-200 bg-slate-50 p-3 space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid && !busy) onSubmit({ paidAt, method });
-      }}>
-      <PaymentFields idPrefix={idPrefix} paidAt={paidAt} method={method} onPaidAt={setPaidAt} onMethod={setMethod} />
-      {!valid && <p role="alert" className="text-sm text-red-600">Saisis une date d'encaissement valide (jj/mm/aaaa).</p>}
-      <div className="grid grid-cols-2 sm:flex gap-2">
-        <button type="submit" disabled={!valid || busy}
-          className="h-11 sm:h-10 px-4 bg-[#0A192F] hover:bg-[#1E3A8A] text-white text-sm font-semibold rounded-sm disabled:opacity-50">
-          {busy ? 'Enregistrement…' : 'Enregistrer'}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="h-11 sm:h-10 px-4 border border-slate-300 text-[#0A192F] text-sm rounded-sm hover:bg-slate-50">
-          Annuler
-        </button>
-      </div>
-    </form>
-  );
-};
